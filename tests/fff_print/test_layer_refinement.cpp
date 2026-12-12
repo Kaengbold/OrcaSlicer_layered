@@ -293,6 +293,28 @@ TEST_CASE("A scarf joint ramps the wall of the layer over a wedge of the passes 
     CHECK(lowered > 0);
 }
 
+TEST_CASE("An outer wall past a scarf joint keeps its full height", "[LayerRefinement]")
+{
+    // Move the ramp endpoint through a 0.2 mm subdivision so a ramp piece can be
+    // within the height merge tolerance of the coarse wall that follows.
+    const double scarf_length = GENERATE(2.0, 2.025, 2.05, 2.075, 2.1, 2.125, 2.15, 2.175);
+    CAPTURE(scarf_length);
+    Print print;
+    slice_one_side_refined(print, pass_height, scarf_length);
+
+    const LayerPaths paths = paths_of(middle_layer(print));
+    size_t long_outer_walls = 0;
+    for (const ExtrusionPath *path : paths.at_print_z) {
+        // The fine part itself can be long. A ramp cannot span half a side of the cube.
+        if (path->role() != erExternalPerimeter || path->height <= pass_height + EPSILON ||
+            unscale<double>(path->length()) < 10.)
+            continue;
+        ++long_outer_walls;
+        CHECK_THAT(path->height, WithinAbs(layer_height, EPSILON));
+    }
+    CHECK(long_outer_walls > 0);
+}
+
 TEST_CASE("The top line of a layer runs through the fine and the coarse wall in one", "[LayerRefinement]")
 {
     Print print;

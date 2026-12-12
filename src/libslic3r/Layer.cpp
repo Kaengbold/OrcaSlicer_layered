@@ -600,21 +600,27 @@ static ExtrusionPaths ramp_outer_wall(const ExtrusionPath &path, const ZoneDista
     const double  scaled_ramp = scale_(ramp);
     const Points3 points      = subdivide_near_zone(path.polyline.points, distance, scaled_ramp, scale_(0.2));
     ExtrusionPaths out;
+    bool previous_on_ramp = false;
     for (size_t idx = 1; idx < points.size(); ++ idx) {
         const Point  middle((points[idx - 1].x() + points[idx].x()) / 2, (points[idx - 1].y() + points[idx].y()) / 2);
         const bool   leaving = distance(points[idx]) > distance(points[idx - 1]);
         const double u       = std::min(1., distance(middle) / scaled_ramp);
+        const bool   on_ramp = u < 1.;
         const double rise   = leaving ? std::pow(u, 0.8) * (1. + 0.1 * std::sin(PI * u)) : u;
-        const double height = u >= 1. ? layer_height : pass_height + (layer_height - pass_height) * rise;
-        if (! out.empty() && std::abs(out.back().height - height) < 1e-3) {
+        const double height = on_ramp ? pass_height + (layer_height - pass_height) * rise : layer_height;
+        // Keep the full-height wall separate even when the last ramp piece is almost as high.
+        if (! out.empty() && previous_on_ramp == on_ramp && std::abs(out.back().height - height) < 1e-3) {
             out.back().polyline.points.emplace_back(points[idx]);
             continue;
         }
         out.emplace_back(Polyline3(Points3{ points[idx - 1], points[idx] }), path);
-        out.back().height     = float(height);
-        out.back().mm3_per_mm = path.mm3_per_mm * height / layer_height;
+        previous_on_ramp = on_ramp;
+        if (on_ramp) {
+            out.back().height     = float(height);
+            out.back().mm3_per_mm = path.mm3_per_mm * height / layer_height;
+        }
     }
-    if (out.size() == 1 && std::abs(out.front().height - layer_height) < 1e-3)
+    if (out.size() == 1 && ! previous_on_ramp)
         return { path };
     return out;
 }
