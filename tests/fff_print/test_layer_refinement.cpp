@@ -225,6 +225,46 @@ TEST_CASE("A slope is refined over more than its outer wall", "[LayerRefinement]
     CHECK(count_paths(paths.under, erPerimeter, pass_height) > 0);
 }
 
+TEST_CASE("A partially refined shallow slope keeps the lowest pass outside the layer outline", "[LayerRefinement]")
+{
+    // At the first pass the side is 0.375 or 1.125 mm outside the nominal slice.
+    const float h = GENERATE(6.f, 2.f);
+    TriangleMesh pyramid({ {30, 30, h}, {0, 0, 0}, {60, 0, 0}, {60, 60, 0}, {0, 60, 0} },
+                         { {0, 1, 2}, {0, 3, 4}, {3, 1, 4}, {1, 3, 2}, {3, 0, 2}, {4, 1, 0} });
+    DynamicPrintConfig config = DynamicPrintConfig::full_print_config();
+    config.set_deserialize_strict({{"layer_height", "0.2"}, {"initial_layer_print_height", "0.2"}, {"wall_loops", "2"}});
+    Model model;
+    ModelObject *object = model.add_object();
+    object->add_volume(std::move(pyramid));
+    TriangleMesh mask = make_cube(31., 62., 10.);
+    mask.translate(-1.f, -1.f, -1.f);
+    ModelVolume *modifier = object->add_volume(std::move(mask), ModelVolumeType::PARAMETER_MODIFIER);
+    modifier->config.set("layer_refinement_height", pass_height);
+    object->add_instance()->set_offset(Vec3d(100., 100., 0.));
+    object->ensure_on_bed();
+    Print print;
+    print.apply(model, config);
+    print.process();
+
+    const Layer &layer = middle_layer(print);
+    const auto bounds = get_extents(layer.lslices);
+    bool found = false;
+    for (const LayerRegion *region : layer.regions())
+        for (const auto &pass : region->refinement_passes) {
+            if (std::abs(pass.z_offset + 3 * pass_height) > EPSILON)
+                continue;
+            std::vector<const ExtrusionPath*> paths;
+            collect_paths(pass.extrusions, paths);
+            for (const ExtrusionPath *path : paths)
+                for (const auto &point : path->polyline.points) {
+                    CHECK(point.x() < bounds.center().x() + scale_(2.5));
+                    if (path->role() == erExternalPerimeter && point.x() < bounds.min.x() - scale_(0.1))
+                        found = true;
+                }
+        }
+    CHECK(found);
+}
+
 // Slices a 20 mm cube with 2 walls at 0.2 mm, with a modifier over its side at x = 0 only that sets the fine wall
 // layer height, if any, the scarf length and further settings of its own, with further settings for the whole print.
 static void slice_one_side_refined(Print &print, double refinement_height, double scarf_length,

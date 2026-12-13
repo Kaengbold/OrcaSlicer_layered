@@ -1033,8 +1033,16 @@ void Layer::apply_refinement(const std::map<int, std::vector<ExPolygons>> &sub_s
         // The outlines of the passes on a slope lie past the outline of the layer: grow the area outwards only.
         const float reach     = float(std::max(ext_flow.scaled_width(), coord_t(scale_(3. * height))));
         // It grows only in front of the region, not along the wall past its ends into the regions next to it.
-        const Polygons others    = diff(outline, to_polygons(area));
-        Polygons       zone_area = union_(to_polygons(area), diff(diff(offset(area, reach), outline), offset(others, reach)));
+        // make_slices() expands multi-region outlines by ClipperSafetyOffset. Subtracting the region from
+        // that outline would leave a rim around the painted side and block even its own outward growth.
+        Polygons others = to_polygons(unrefined);
+        for (const auto &[other_count, other] : groups)
+            if (other_count != count)
+                polygons_append(others, to_polygons(other.area));
+        const auto outward = [&area, &outline, &others](float distance) {
+            return diff(diff(offset(area, distance), outline), offset(others, distance));
+        };
+        Polygons zone_area = union_(to_polygons(area), outward(reach));
 
         // What all the passes cover, and what any of them covers.
         Polygons common = to_polygons(pass_slices.front());
@@ -1045,6 +1053,11 @@ void Layer::apply_refinement(const std::map<int, std::vector<ExPolygons>> &sub_s
             polygons_append(all, slices);
         }
         all = union_(all);
+
+        // Near a dome's crown even the first line centre can be farther out than reach. Extend only
+        // the distant part, up to the flat-surface threshold, keeping the mask near joints unchanged.
+        if (reach < scale_(2.) && ! diff(all, offset(outline, reach)).empty())
+            zone_area = union_(zone_area, outward(float(scale_(2.))));
 
         // With a minimum step, only where the outlines of the passes spread apart by it, as on a slope, is refined,
         // through the depth of the walls. Gaps shorter than a millimetre between such stretches are refined too, so

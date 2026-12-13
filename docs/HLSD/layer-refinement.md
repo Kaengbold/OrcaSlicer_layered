@@ -61,6 +61,11 @@ covers the cases:
 Because the core lies inside every pass outline, no thick line of the layer can
 stick out of the fine surface.
 
+On a partially refined slope, the fine zone extends outside the nominal slice
+to reach the lower passes. Only actual neighbouring regions limit this growth.
+The safety margin added when joining the layer slices belongs to no region.
+Near a dome's crown the outward reach can grow to 2 mm.
+
 With `layer_refinement_min_step` above 0, a layer is refined only where it
 leaves a visible step: where the outlines of its passes lie at least that far
 apart, as on slopes and domes, through the depth of the walls there. Gaps of
