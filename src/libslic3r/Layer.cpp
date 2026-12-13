@@ -548,17 +548,39 @@ static void append_refinement_loop(const Polygon &loop, const ExPolygons &zone, 
     }
 }
 
+// Orca: Follow the coarse contour away from each fine-to-coarse junction. An
+// unrestricted offset of the fine zone would also reach nearby parallel walls.
+static Polygons refinement_joint_areas(const Polygons &outline, const Polygons &zone, float width, double length)
+{
+    Polylines approaches;
+    for (const Polyline &run : diff_pl(offset(outline, -0.5f * width), zone)) {
+        if (run.first_point() == run.last_point())
+            continue;
+        const double remainder = run.length() - length;
+        approaches.push_back(run);
+        if (remainder > 0.) {
+            approaches.back().clip_end(remainder);
+            approaches.push_back(run);
+            approaches.back().clip_start(remainder);
+        }
+    }
+    return union_(offset(approaches, 0.5f * width, jtRound, DefaultLineMiterLimit, etOpenRound));
+}
+
 // Orca: Distance of a point to a fine zone, 0 inside it. The joints of a fine wall ramp over this distance.
 class ZoneDistance
 {
 public:
-    explicit ZoneDistance(const Polygons &zone) : m_distancer(to_lines(zone)) {}
+    explicit ZoneDistance(const Polygons &zone, const Polygons &joints = {})
+        : m_distancer(to_lines(zone)), m_joints(to_lines(joints)) {}
     // In scaled units.
     double operator()(const Point &point) const { return std::max(0., double(m_distancer.distance_from_lines<true>(point))); }
     double operator()(const Point3 &point) const { return (*this)(Point(point.x(), point.y())); }
+    bool at_joint(const Point &point) const { return m_joints.distance_from_lines<true>(point) <= 0.; }
 
 private:
     AABBTreeLines::LinesDistancer<Line> m_distancer;
+    AABBTreeLines::LinesDistancer<Line> m_joints;
 };
 
 // Orca: `points` with the segments that come within `reach` of the zone split into pieces no longer than `step`, all
@@ -605,7 +627,7 @@ static ExtrusionPaths ramp_outer_wall(const ExtrusionPath &path, const ZoneDista
         const Point  middle((points[idx - 1].x() + points[idx].x()) / 2, (points[idx - 1].y() + points[idx].y()) / 2);
         const bool   leaving = distance(points[idx]) > distance(points[idx - 1]);
         const double u       = std::min(1., distance(middle) / scaled_ramp);
-        const bool   on_ramp = u < 1.;
+        const bool   on_ramp = u < 1. && distance.at_joint(middle);
         const double rise   = leaving ? std::pow(u, 0.8) * (1. + 0.1 * std::sin(PI * u)) : u;
         const double height = on_ramp ? pass_height + (layer_height - pass_height) * rise : layer_height;
         // Keep the full-height wall separate even when the last ramp piece is almost as high.
@@ -981,6 +1003,7 @@ void Layer::apply_refinement(const std::map<int, std::vector<ExPolygons>> &sub_s
     struct Ramp
     {
         Polygons zone;
+        Polygons joints;
         double   length;
         double   pass_height;
     };
@@ -1082,8 +1105,11 @@ void Layer::apply_refinement(const std::map<int, std::vector<ExPolygons>> &sub_s
                 wedge = std::clamp(ramp * ((num_passes - pass - 1) - min_height / pass_height) / (num_passes - 1), 0., ramp);
             return float(scale_(config.layer_refinement_joint_overlap.value + wedge));
         };
-        if (ramp > 0.)
-            ramps.push_back({ zone, ramp, pass_height });
+        const double joint_reach = std::max(double(scale_(ramp)), double(run_on(0)));
+        const Polygons joint_areas = joint_reach > 0. ?
+            refinement_joint_areas(outline, zone, float(ext_flow.scaled_width()), joint_reach) : Polygons{};
+        if (ramp > 0. && ! joint_areas.empty())
+            ramps.push_back({ zone, joint_areas, ramp, pass_height });
 
         // The passes are extruded with the outer wall filament, all of their lines.
         ExtrusionPath ext_templ(erExternalPerimeter, fine_ext_flow.mm3_per_mm(), fine_ext_flow.width(), fine_ext_flow.height());
@@ -1093,7 +1119,9 @@ void Layer::apply_refinement(const std::map<int, std::vector<ExPolygons>> &sub_s
         // The lines of each pass by island of the layer.
         RefinementIslands pass_islands(count);
         for (int pass = 0; pass < count; ++ pass) {
-            const ExPolygons pass_zone = intersection_ex(offset(zone, run_on(pass)), shell);
+            const float      extension = run_on(pass);
+            const ExPolygons pass_zone = extension > 0. && ! joint_areas.empty() ?
+                intersection_ex(union_(zone, intersection(offset(zone, extension), joint_areas)), shell) : union_ex(zone);
             for (const ExPolygon &island : pass_slices[pass]) {
                 // Concentric lines from the outline of the pass inwards, as far as the zone reaches.
                 auto    extrusions = std::make_unique<ExtrusionEntityCollection>();
@@ -1190,7 +1218,7 @@ void Layer::apply_refinement(const std::map<int, std::vector<ExPolygons>> &sub_s
     // printed in.
     for (LayerRegion *layerm : m_regions)
         for (const Ramp &ramp : ramps)
-            ramp_outer_walls(layerm->perimeters, ZoneDistance(ramp.zone), ramp.length, ramp.pass_height);
+            ramp_outer_walls(layerm->perimeters, ZoneDistance(ramp.zone, ramp.joints), ramp.length, ramp.pass_height);
 }
 
 void Layer::export_region_slices_to_svg(const char *path) const

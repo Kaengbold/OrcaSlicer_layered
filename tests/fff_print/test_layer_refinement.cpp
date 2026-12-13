@@ -5,6 +5,8 @@
 
 #include "test_helpers.hpp"
 
+#include "libslic3r/BoundingBox.hpp"
+#include "libslic3r/ExPolygon.hpp"
 #include "libslic3r/ExtrusionEntity.hpp"
 #include "libslic3r/ExtrusionEntityCollection.hpp"
 #include "libslic3r/Layer.hpp"
@@ -313,6 +315,52 @@ TEST_CASE("An outer wall past a scarf joint keeps its full height", "[LayerRefin
         CHECK_THAT(path->height, WithinAbs(layer_height, EPSILON));
     }
     CHECK(long_outer_walls > 0);
+}
+
+TEST_CASE("A fine wall scarf stays on the contour that meets the fine zone", "[LayerRefinement]")
+{
+    DynamicPrintConfig config = DynamicPrintConfig::full_print_config();
+    config.set_deserialize_strict({
+        {"layer_height", std::to_string(layer_height)},
+        {"initial_layer_print_height", std::to_string(layer_height)},
+        {"wall_loops", "2"},
+        {"layer_refinement_height", "0"},
+    });
+
+    // Two islands are closer than the scarf length. Only the left island is refined.
+    TriangleMesh mesh = make_cube(10., 10., 5.);
+    TriangleMesh other = make_cube(10., 10., 5.);
+    other.translate(10.6f, 0.f, 0.f);
+    mesh.merge(other);
+    Model model;
+    ModelObject *object = model.add_object();
+    object->add_volume(std::move(mesh));
+    TriangleMesh modifier_mesh = make_cube(12.2, 14., 9.);
+    modifier_mesh.translate(-2.f, -2.f, -2.f);
+    ModelVolume *modifier = object->add_volume(std::move(modifier_mesh), ModelVolumeType::PARAMETER_MODIFIER);
+    modifier->config.set("layer_refinement_height", pass_height);
+    modifier->config.set("layer_refinement_scarf_length", 2.);
+    object->add_instance()->set_offset(Vec3d(100., 100., 0.));
+    object->ensure_on_bed();
+    Print print;
+    print.apply(model, config);
+    print.process();
+
+    const Layer &layer = middle_layer(print);
+    REQUIRE(layer.lslices.size() == 2);
+    const auto split_x = get_extents(layer.lslices).center().x();
+    const LayerPaths paths = paths_of(layer);
+    REQUIRE(! paths.under.empty());
+    for (const ExtrusionPath *path : paths.under)
+        CHECK(path->last_point().x() < split_x);
+    size_t coarse_walls = 0;
+    for (const ExtrusionPath *path : paths.at_print_z) {
+        if (path->role() == erExternalPerimeter && path->last_point().x() > split_x) {
+            ++coarse_walls;
+            CHECK_THAT(path->height, WithinAbs(layer_height, EPSILON));
+        }
+    }
+    CHECK(coarse_walls > 0);
 }
 
 TEST_CASE("The top line of a layer runs through the fine and the coarse wall in one", "[LayerRefinement]")

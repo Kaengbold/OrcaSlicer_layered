@@ -82,7 +82,9 @@ the depth of the core is decided per layer for all of these regions together.
 Where a refined region ends on a wall that carries on at the layer height, the
 fine lines and the thick wall meet in a joint. The fine lines can run
 `layer_refinement_joint_overlap` (0 by default) into the thick wall, to fill the
-gap its rounded end leaves next to the thin passes.
+gap its rounded end leaves next to the thin passes. The overlap and scarf
+extensions are confined to the stretches of the coarse contour that meet the
+fine zone.
 
 With `layer_refinement_scarf_length` above 0 (2 mm by default), the joint is the
 scarf of the prototype (`scripts/layer_combination_coupons.py`):
