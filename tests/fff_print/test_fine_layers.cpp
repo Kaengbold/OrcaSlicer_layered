@@ -164,10 +164,10 @@ TEST_CASE("A fine layer height is rounded to the height the fine layers really g
     // Too high for two fine layers per layer: half the layer height.
     CHECK_THAT(fine_layer_rounded_height(0.2, 0.15), WithinAbs(0.1, 1e-9));
     CHECK_THAT(fine_layer_rounded_height(0.2, 0.5), WithinAbs(0.1, 1e-9));
-    // Rounded heights give as many fine layers as the exact ones.
+    // Rounded heights give as many fine layers as the exact ones, and at least two.
     for (const double layer : {0.12, 0.16, 0.2, 0.24, 0.28, 0.3})
         for (const double fine : {0.03, 0.04, 0.05, 0.07, 0.09})
-            CHECK(fine_layer_pass_count(layer, fine_layer_rounded_height(layer, fine)) == fine_layer_pass_count(layer, fine));
+            CHECK(fine_layer_pass_count(layer, fine_layer_rounded_height(layer, fine)) == std::max(2, fine_layer_pass_count(layer, fine)));
     // Disabled stays disabled.
     CHECK(fine_layer_rounded_height(0.2, 0.) == 0.);
 }
