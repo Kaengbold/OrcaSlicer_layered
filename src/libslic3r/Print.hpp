@@ -582,8 +582,8 @@ public:
 
 private:
     void make_perimeters();
-    // Orca: Local layer refinement, see docs/HLSD/layer-refinement.md
-    void apply_layer_refinement();
+    // Orca: Fine layers, see docs/HLSD/fine-layers.md
+    void apply_fine_layers();
     void prepare_infill();
     void infill();
     void ironing();

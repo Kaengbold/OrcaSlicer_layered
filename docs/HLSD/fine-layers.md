@@ -1,14 +1,15 @@
-# Layer refinement — High Level Design
+# Fine layers — High Level Design
 
 ## Purpose and scope
 
-Layer refinement prints the outer surface of a part in several thin passes per
-layer, while the walls and the infill behind it keep the layer height. A layer
-of 0.2 mm refined to 0.05 mm gets four passes, each following the outline of the
+Fine layers print the outer surface of a part in several thin passes per
+layer, the fine layers, while the walls and the infill behind it keep the layer
+height. A layer of 0.2 mm with a fine layer height of 0.05 mm gets four passes,
+each following the outline of the
 model at its own height, so the surface shows the steps of a 0.05 mm print for
 little more than the print time of a 0.2 mm one.
 
-It is switched on by `layer_refinement_height`, the target height of one pass.
+It is switched on by `fine_layer_height`, the target height of one pass.
 This is a region setting, so it can be set for a whole print, an object, a part,
 a modifier volume or a painted modifier (see
 [painted-modifiers.md](painted-modifiers.md)). The default of 0 disables it, and
@@ -16,14 +17,29 @@ no code path of the feature runs.
 
 A whole object or a whole height range that should be printed fine, infill
 included, is the job of the object layer height, the height range modifiers and
-the variable layer height. Refinement only ever produces a solid fine skin.
+the variable layer height. Fine layers only ever produce a solid fine skin.
 
 ## Passes
 
 A layer of height `H` in a region with a pass height `h` is printed in
-`N = round(H / h)` passes of height `H / N` (`layer_refinement_pass_count()`).
+`N = round(H / h)` passes of height `H / N` (`fine_layer_pass_count()`).
 A pass is never thinner than 0.02 mm, and `N = 1` leaves the layer as it is.
 With a variable layer height, `N` is chosen per layer.
+
+The settings page and the object settings round the fine layer height the user
+enters to the height the passes really get, `H / N` to three decimals
+(`fine_layer_rounded_height()`), and say so in a message, as for a value out of
+range. A height too large for two passes is lowered to `H / 2`. The fine layers
+tool rounds its slider the same way when it is released, and shows the number
+and height of the passes per layer under it. The rounding uses the layer height
+of the print or the object; slicing rounds again for every layer, so the stored
+value stays valid when the layer height changes.
+
+`fine_layer_flow_ratio` scales the flow of the passes, on top of the filament,
+object and wall flow ratios, for printers that under- or over-extrude thin
+lines. Over a scarf joint it fades out with the height of the wall, from full at
+the height of a pass to none at the layer height, so the flow does not jump
+where the ramp ends.
 
 The first layer, the layers shrunk by the elephant foot compensation, spiral
 vase prints and belt printers are not refined. A region with fuzzy skin or
@@ -32,13 +48,13 @@ without walls keeps its layer height.
 ## Geometry
 
 The layers of the object are sliced, classified and filled as always.
-Refinement runs at the end of the perimeter step
-(`PrintObject::apply_layer_refinement()`), on finished walls:
+The fine layers are made at the end of the perimeter step
+(`PrintObject::apply_fine_layers()`), on finished walls:
 
 1. The printable volumes are sliced once more at the middle of each pass
    (`PrintObject::slice_printable_at()`), with the XY size compensation of the
    object. These are the pass outlines.
-2. `Layer::apply_refinement()` works out the *fine zone* of the layer: what any
+2. `Layer::apply_fine_layers()` works out the *fine zone* of the layer: what any
    pass outline covers, less the *core*.
 3. The walls, gap fill and fill area of the layer are removed from the fine
    zone, and each pass fills its part of the zone with concentric lines from its
@@ -66,7 +82,7 @@ to reach the lower passes. Only actual neighbouring regions limit this growth.
 The safety margin added when joining the layer slices belongs to no region.
 Near a dome's crown the outward reach can grow to 2 mm.
 
-With `layer_refinement_min_step` above 0, a layer is refined only where it
+With `fine_layer_min_step` above 0, a layer is refined only where it
 leaves a visible step: where the outlines of its passes lie at least that far
 apart, as on slopes and domes, through the depth of the walls there. Gaps of
 less than a millimetre between such stretches are refined too, so that joints
@@ -86,13 +102,13 @@ the depth of the core is decided per layer for all of these regions together.
 
 Where a refined region ends on a wall that carries on at the layer height, the
 fine lines and the thick wall meet in a joint. The fine lines can run
-`layer_refinement_joint_overlap` (0 by default) into the thick wall, to fill the
+`fine_layer_joint_overlap` (0 by default) into the thick wall, to fill the
 gap its rounded end leaves next to the thin passes. The overlap and scarf
 extensions are confined to the stretches of the coarse contour that meet the
 fine zone.
 
-With `layer_refinement_scarf_length` above 0 (2 mm by default), the joint is the
-scarf of the prototype (`scripts/layer_combination_coupons.py`):
+With `fine_layer_scarf_length` above 0 (2 mm by default), the joint is a
+scarf:
 
 - The top of the layer is one line. The open stretches of the top pass are
   spliced with the walls of the layer they meet into one loop or line
@@ -112,23 +128,23 @@ scarf of the prototype (`scripts/layer_combination_coupons.py`):
 - A pass that ends in the tip of the wedge always retracts there, and wipes
   0.35 mm inwards, square to its end and at the height of the tip, as the wedge
   rises behind it. Only then does the nozzle rise to travel.
-- `layer_refinement_joint_speed` sets the speed of the wall of the layer over
+- `fine_layer_joint_speed` sets the speed of the wall of the layer over
   the ramp, where its section, and with it its flow at a given speed, grows
   from that of a pass to its own. *Flow limited*, the default, prints the whole
-  ramp at one speed: no faster than the fine walls on one side or the wall of
+  ramp at one speed: no faster than the fine layers on one side or the wall of
   the layer on the other (within the maximum volumetric speed of the
   filament), and no faster than lets the flow rise at the extrusion rate
   smoothing slope, or 300 mm³/s² where that is 0. Over a ramp of length `L`
   gaining `ΔA` of section, that is `v ≤ sqrt(slope · L / ΔA)`. The flow then
   changes with the section only, and the printer accelerates to the speed of
   either side on a line of one section, which pressure advance follows. This
-  is what the prototype does by printing the fine walls, the ramp and the wall
-  at one speed, while each side keeps its own speed. *Separate* prints the
-  ramp at the fine wall speed, and the wall past it at its own.
+  matches the flow of printing the fine layers, the ramp and the wall at one
+  speed, while each side keeps its own speed. *Separate* prints the
+  ramp at the fine layer speed, and the wall past it at its own.
 
 ### Helices
 
-With `layer_refinement_helical`, the passes of an island whose fine wall is a
+With `fine_layer_helical`, the passes of an island whose fine layer is a
 single closed outer loop in every pass are printed as one helix instead of
 separate loops: a flat turn on the layer below, a turn that ramps the flow up as
 it rises off it, one turn for each further pass, and a flat turn at `print_z`
@@ -139,12 +155,12 @@ The helix is one more loop of travel than the passes, so it is about quality,
 not time. Islands with wider fine zones or joints keep flat passes.
 
 Where the top pass lies further in than the layer, the passes leave the top of
-the layer under `print_z`. `Layer::refinement_lowered` records these areas, and
+the layer under `print_z`. `Layer::fine_layer_lowered` records these areas, and
 the ironing leaves them out, as there is no top surface there to iron.
 
 ## Data
 
-`LayerRegion::refinement_passes` holds the passes, lowest first, each with its
+`LayerRegion::fine_layer_passes` holds the passes, lowest first, each with its
 offset under `print_z`, the top one at 0. None of them is part of
 `LayerRegion::perimeters`: the seams of their loops are looked up by position on
 the walls of the layer.
@@ -160,12 +176,12 @@ The passes are not layers. `GCode::process_layer()` prints the passes of an
 object at the start of that object's extrusions on the layer, lowest first over
 all regions and the top one last, by lowering the nominal Z the way the
 mixed-colour sub-layers do, and then prints the layer as usual. Nothing of the
-layer stands next to a pass when it is printed, and the fine walls already stand
+layer stands next to a pass when it is printed, and the fine layers already stand
 at `print_z` when the thick ones are printed beside them. Within a pass the lines
 go nearest first, and an open line starts from its end nearer to the nozzle, so
 that the passes of a stretch go back and forth.
 
-With `layer_refinement_chain_passes`, the passes of the regions with the option
+With `fine_layer_chain_passes`, the passes of the regions with the option
 are printed after the others, island by island, all passes of one island lowest
 first before the next island.
 Only the first pass of an island starts with a lift; the next pass starts at the
@@ -173,41 +189,42 @@ seam where the last one ended. This saves the travels between the islands for
 every pass. The nozzle goes down once per island, onto an island where nothing of
 the layer is printed yet.
 
-With `layer_refinement_z_from_above` (on by default), a pass printed above the
+With `fine_layer_z_from_above` (on by default), a pass printed above the
 one before is reached from 0.1 mm above it, as a layer is, so that play in the Z
 axis does not change the heights of the passes against each other. The passes
 are compared by their heights, not by where the nozzle is, and the nozzle rises
 during the travel, after the retraction and the wipe at the end of the pass
 before.
-`layer_refinement_fan_speed` gives the passes a fan speed of their own: the
-G-code marks them with `;_FINE_WALL_FAN_START S<speed>` and `;_FINE_WALL_FAN_END`,
-and the cooling buffer applies it where no overhang or internal bridge fan speed
-is asked for, as these take precedence. `layer_refinement_wall_overlap` scales how far the passes reach into the inner
-wall, which is printed after them and presses against them.
+`fine_layer_fan_speed`, a filament setting next to the other fan speeds, gives
+the passes a fan speed of their own (-1, the default, keeps the fan speed of the
+layer): the G-code marks them with `;_FINE_LAYER_FAN_START S<speed>` and
+`;_FINE_LAYER_FAN_END`, and the cooling buffer applies it where no overhang or
+internal bridge fan speed is asked for, as these take precedence.
 
-A travel from a fine wall shorter than `layer_refinement_travel_without_retraction`
+`fine_layer_wall_overlap` scales how far the passes reach into the inner wall,
+which is printed after them and presses against them.
+
+A travel from a fine layer shorter than `fine_layer_travel_without_retraction`
 (5 mm by default) goes without a retraction, a wipe and a Z hop: on thin passes,
 the restart after each retraction shows as a seam. A pass ending in the tip of a
 scarf wedge retracts all the same.
 
 A wall thinner than a refined layer, which is a pass or the wall of the layer
-thinned over a scarf, is printed as a fine wall whatever region it belongs to: the
+thinned over a scarf, is printed as a fine layer whatever region it belongs to: the
 top pass is spliced into the wall of the region it meets, which is not refined
-itself. It is printed with `layer_refinement_speed` and
-`layer_refinement_acceleration` of the refined region of the layer, whatever
-region it belongs to, unless they overhang. A fine wall gets the
+itself. It is printed with `fine_layer_speed` and
+`fine_layer_acceleration` of the refined region of the layer, whatever
+region it belongs to, unless they overhang. A fine layer gets the
 overhang speed and fan of the wall of the layer it replaces: each of its points is
 measured from the nearest point of the outline of its layer against the layer below
-(`FineWallBoundaries`), and judged with the width of the outer wall of the layer
+(`FineLayerBoundaries`), and judged with the width of the outer wall of the layer
 rather than its own. The passes of a layer and the turns of a helix lie at
 slightly different places, and the outer and inner lines of a pass differ in
 width, which would each tip the speed and fan their own way; judged as the wall
 of the layer, all of them print alike over the same stretch of the outline. Only
 where a higher pass reaches past the corner of a lower one does it print that
 corner on its own.
-At 0 the speed and acceleration follow the outer and inner wall
-values; the settings page then shows the outer wall value in their fields, while
-the stored value stays 0 until it is edited.
+At 0 the speed and acceleration follow the outer and inner wall values.
 
 Consequences:
 
@@ -219,18 +236,20 @@ Tool ordering registers the outer wall filament for a layer region that holds
 passes even when it has no other walls, and the object is then visited with that
 filament although none of its islands has extrusions for it.
 
-A painted modifier that sets a fine wall layer height refines walls only: unlike
+A painted modifier that sets a fine layer height refines walls only: unlike
 other painted modifiers, its paint on faces looking up or down is not carried
 through the top and bottom shells.
 
 ## Suggestions
 
-The fine walls tool (`GLGizmoFineWalls`) in the 3D view toolbar chooses where
-fine walls go. It is the painted modifier tool (see
+The fine layers tool (`GLGizmoFineLayers`) in the 3D view toolbar chooses where
+fine layers go. It is the painted modifier tool (see
 [painted-modifiers.md](painted-modifiers.md)) for painted modifiers that set
-`layer_refinement_height`: the first stroke creates one on the part it paints.
+`fine_layer_height`: the first stroke creates one on the part it paints. Its
+fine layer height and flow ratio sliders show and set the values of the modifier
+being painted, and are given to the modifiers it creates.
 
-`suggest_fine_walls()` (`FineWallSuggestion.cpp`) scores every facet of a part by
+`suggest_fine_layers()` (`FineLayerSuggestion.cpp`) scores every facet of a part by
 the horizontal step a layer leaves on it, `H · |n_z| / sqrt(1 − n_z²)`, as in
 adaptive layer height; only faces within half a degree of flat, which are printed
 as top and bottom surfaces, score 0. Nearly flat faces leave the widest steps and
@@ -248,7 +267,7 @@ leaves the part, which drops cavities and the insides of holes.
 
 The heat map colours the selected facets from blue (small gain) to red (large
 gain) and leaves the others grey. "Apply suggestion" replaces the paint of the
-fine wall modifier of each part with the selection, creating the modifier where
+fine layer modifier of each part with the selection, creating the modifier where
 there is none; the result is ordinary paint, edited with the brush and saved in
 the project like any painted modifier. In the G-code preview, the layer height
 view shows where the passes went.

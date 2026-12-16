@@ -209,8 +209,8 @@ set(lisbslic3r_sources
     TextureToColor/TextureToColor.cpp
     TextureToColor/ColorUtils.hpp
     TextureToColor/ColorUtils.cpp
-    FineWallSuggestion.cpp
-    FineWallSuggestion.hpp
+    FineLayerSuggestion.cpp
+    FineLayerSuggestion.hpp
     Flow.cpp
     Flow.hpp
     FlushVolCalc.cpp

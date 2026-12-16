@@ -1,4 +1,4 @@
-# Fork-only test build: Windows x64 alone, for trying the layer refinement
+# Fork-only test build: Windows x64 alone, for trying the fine layers
 # branch on a real printer. Remove this file before opening a pull request
 # against OrcaSlicer/OrcaSlicer.
 name: Build Windows x64 (test)

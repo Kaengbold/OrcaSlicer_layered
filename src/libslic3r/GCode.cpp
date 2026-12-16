@@ -7171,14 +7171,14 @@ LayerResult GCode::process_layer(
                 // identify the content of PrintRegion accross the whole print uniquely. Translate to a Print specific PrintRegion.
                 const PrintRegion &region = print.get_print_region(layerm->region().print_region_id());
 
-                // Orca: The passes of the layer refinement go with the outer wall filament. Allocating the islands
+                // Orca: The fine layers go with the outer wall filament. Allocating the islands
                 // makes the object printed with it even if it has nothing else to print with that filament.
-                if (! layerm->refinement_passes.empty()) {
-                    unsigned int refinement_extruder = layer_tools.extruder(layerm->refinement_passes.front().extrusions, region);
-                    if (! layer_tools.has_extruder(refinement_extruder) && ! layer_tools.is_mixed_slot(refinement_extruder))
-                        refinement_extruder = layer_tools.extruders.back();
-                    object_islands_by_extruder(by_extruder, refinement_extruder, &layer_to_print - layers.data(), layers.size(), n_slices + 1);
-                    object_by_extruder(by_extruder, refinement_extruder, &layer_to_print - layers.data(), layers.size()).refinement.emplace_back(layerm);
+                if (! layerm->fine_layer_passes.empty()) {
+                    unsigned int fine_layer_extruder = layer_tools.extruder(layerm->fine_layer_passes.front().extrusions, region);
+                    if (! layer_tools.has_extruder(fine_layer_extruder) && ! layer_tools.is_mixed_slot(fine_layer_extruder))
+                        fine_layer_extruder = layer_tools.extruders.back();
+                    object_islands_by_extruder(by_extruder, fine_layer_extruder, &layer_to_print - layers.data(), layers.size(), n_slices + 1);
+                    object_by_extruder(by_extruder, fine_layer_extruder, &layer_to_print - layers.data(), layers.size()).fine_layers.emplace_back(layerm);
                 }
 
                 // Now we must process perimeters and infills and create islands of extrusions in by_region std::map.
@@ -7728,24 +7728,24 @@ LayerResult GCode::process_layer(
                     m_layer = layer_to_print.layer();
                     m_object_layer_over_raft = object_layer_over_raft;
                 }
-                // Orca: The passes of the layer refinement are printed under the layer, so they go first, while nothing
+                // Orca: The fine layers are printed under the layer, so they go first, while nothing
                 // of this layer stands next to them, lowest pass first over all regions. Chained passes follow, island
                 // by island, lowest first and without a lift between the passes of an island. A helix is printed in one go.
                 if (visit.first_visit && print_wipe_extrusions == (is_anything_overridden ? 1 : 0) &&
-                    ! instance_to_print.object_by_extruder.refinement.empty()) {
+                    ! instance_to_print.object_by_extruder.fine_layers.empty()) {
                     struct PassExtrusion
                     {
                         const LayerRegion                 *layerm;
-                        const LayerRegion::RefinementPass *pass;
+                        const LayerRegion::FineLayerPass *pass;
                         // Index of the extrusion in the pass, or all of them for a helix.
                         size_t                             idx;
                         // Island of a chained pass, -1 for the others.
                         int                                chain;
                     };
                     std::vector<PassExtrusion> extrusions;
-                    for (const LayerRegion *layerm : instance_to_print.object_by_extruder.refinement) {
-                        const bool chained = layerm->region().config().layer_refinement_chain_passes.value;
-                        for (const LayerRegion::RefinementPass &pass : layerm->refinement_passes)
+                    for (const LayerRegion *layerm : instance_to_print.object_by_extruder.fine_layers) {
+                        const bool chained = layerm->region().config().fine_layer_chain_passes.value;
+                        for (const LayerRegion::FineLayerPass &pass : layerm->fine_layer_passes)
                             for (size_t idx = 0; idx < (pass.turn_offsets.empty() ? pass.extrusions.entities.size() : 1); ++ idx) {
                                 const int island = idx < pass.islands.size() ? pass.islands[idx] : -1;
                                 extrusions.push_back({ layerm, &pass, pass.turn_offsets.empty() ? idx : size_t(-1), chained ? island : -1 });
@@ -7811,7 +7811,7 @@ LayerResult GCode::process_layer(
                             extrusion.pass->z_offset > last->pass->z_offset + EPSILON;
                         last = &extrusion;
                         m_config.apply(print.get_print_region(extrusion.layerm->region().print_region_id()).config());
-                        m_fine_wall_from_above = higher && m_config.layer_refinement_z_from_above.value;
+                        m_fine_layer_from_above = higher && m_config.fine_layer_z_from_above.value;
                         const ExtrusionEntitiesPtr &entities = extrusion.pass->extrusions.entities;
                         const std::vector<const ExtrusionEntity*> region_extrusions(entities.begin(), entities.end());
                         if (extrusion.pass->turn_offsets.empty()) {
@@ -7835,7 +7835,7 @@ LayerResult GCode::process_layer(
                     }
                     m_nominal_z                = layer_nominal_z;
                     m_need_change_layer_lift_z = true;
-                    m_fine_wall_from_above     = false;
+                    m_fine_layer_from_above     = false;
                 }
 
                 // Sequential tool path ordering of multiple parts within the same object, aka. perimeter tracking (#5511)
@@ -9047,7 +9047,7 @@ std::string GCode::extrude_path(const ExtrusionPath& path, const std::string& de
         // Orca: A pass ending in the tip of a scarf wedge wipes 0.35 mm inwards, square to its end and at the height of
         // the tip, as the prototype does: the wedge rises behind the tip, so a wipe back along the pass would run into
         // it. Where the inside is not clear, the tip retracts without a wipe.
-        if (m_fine_wall_tip && m_layer != nullptr) {
+        if (m_fine_layer_tip && m_layer != nullptr) {
             const Points3 &points = path.polyline.points;
             const Point    end    = path.last_point();
             const Vec2d    along  = (end - Point(points[points.size() - 2].x(), points[points.size() - 2].y())).cast<double>();
@@ -9544,7 +9544,7 @@ std::string GCode::_extrude_piece(const ExtrusionPath &path, const std::string &
         }
         m_need_change_layer_lift_z = false;
     }
-    m_fine_wall_from_above = false;
+    m_fine_layer_from_above = false;
 
     if (path.z_contoured && !path.polyline.lines().empty()) {
         double current_z = m_writer.get_position().z();
@@ -9570,22 +9570,22 @@ std::string GCode::_extrude_piece(const ExtrusionPath &path, const std::string &
     gcode += this->unretract();
     m_config.apply(m_calib_config);
 
-    // Orca: A wall thinner than a refined layer is a pass of the fine wall, or the wall of the layer thinned over a
+    // Orca: A wall thinner than a refined layer is a pass of the fine layer, or the wall of the layer thinned over a
     // scarf joint. It is told by the layer, not by the region printed: the top pass is spliced into the wall of the
     // region it meets, which is not refined itself.
-    const bool fine_wall = m_layer != nullptr && m_layer->has_fine_walls &&
+    const bool fine_layer = m_layer != nullptr && m_layer->has_fine_layers &&
         (path.role() == erExternalPerimeter || path.role() == erPerimeter) && path.height < m_layer->height - EPSILON;
     // Orca: A pass that ends lowered ends in the tip of a scarf wedge. The tip always retracts (see needs_retraction())
     // and wipes inwards (see extrude_path()).
-    m_fine_wall_tip = fine_wall && path.z_contoured && path.polyline.points.size() >= 2 && path.polyline.points.back().z() < 0;
-    // Orca: All fine walls of a layer follow the fine wall settings of its refined region, as the top pass and the
+    m_fine_layer_tip = fine_layer && path.z_contoured && path.polyline.points.size() >= 2 && path.polyline.points.back().z() < 0;
+    // Orca: All fine layers of a layer follow the fine layer settings of its refined region, as the top pass and the
     // wall of the layer over a scarf belong to the region they are spliced into, which may set other values.
-    const PrintRegionConfig *fine_wall_config = &m_config;
-    if (fine_wall) {
+    const PrintRegionConfig *fine_layer_config = &m_config;
+    if (fine_layer) {
         const auto refined = std::find_if(m_layer->regions().begin(), m_layer->regions().end(),
-                                          [](const LayerRegion *layerm) { return ! layerm->refinement_passes.empty(); });
+                                          [](const LayerRegion *layerm) { return ! layerm->fine_layer_passes.empty(); });
         if (refined != m_layer->regions().end())
-            fine_wall_config = &(*refined)->region().config();
+            fine_layer_config = &(*refined)->region().config();
     }
 
     // Orca: optimize for Klipper, set acceleration and jerk in one command
@@ -9614,8 +9614,8 @@ std::string GCode::_extrude_piece(const ExtrusionPath &path, const std::string &
             acceleration = sparse_infill_acceleration;
         } else if (internal_solid_infill_acceleration > 0) {
             acceleration = internal_solid_infill_acceleration;
-        } else if (fine_wall && fine_wall_config->layer_refinement_acceleration.value > 0) {
-            acceleration = fine_wall_config->layer_refinement_acceleration.value;
+        } else if (fine_layer && fine_layer_config->fine_layer_acceleration.value > 0) {
+            acceleration = fine_layer_config->fine_layer_acceleration.value;
         } else if (m_config.outer_wall_acceleration.get_at(nozzle) > 0 && is_external_perimeter(role)) {
             acceleration = m_config.outer_wall_acceleration.get_at(nozzle);
         } else if (m_config.inner_wall_acceleration.get_at(nozzle) > 0 && is_internal_perimeter(role)) {
@@ -9697,6 +9697,15 @@ std::string GCode::_extrude_piece(const ExtrusionPath &path, const std::string &
         }
     }
 
+    // Orca: The fine layer flow ratio applies in full to the fine layers and fades out over the wall of the layer that
+    // rises over a scarf joint, so that the flow does not jump where the ramp reaches the layer height.
+    if (fine_layer && fine_layer_config->fine_layer_flow_ratio.value != 1.) {
+        const double pass_height = m_layer->height / fine_layer_pass_count(m_layer->height, fine_layer_config->fine_layer_height.value);
+        const double fine_share  = m_layer->height - pass_height > EPSILON ?
+            std::clamp((m_layer->height - path.height) / (m_layer->height - pass_height), 0., 1.) : 1.;
+        _mm3_per_mm *= 1. + (fine_layer_config->fine_layer_flow_ratio.value - 1.) * fine_share;
+    }
+
     // Mixed-color sublayer: this path belongs to one sub-layer of a split layer, so scale the
     // flow down to that sub-layer's share of the nominal layer height and report the sub-height
     // as the effective extrusion height. Inert (ratio == 0) outside the sublayer emission block.
@@ -9712,8 +9721,8 @@ std::string GCode::_extrude_piece(const ExtrusionPath &path, const std::string &
 
     // set speed
     if (speed == -1) {
-        if (fine_wall && fine_wall_config->layer_refinement_speed.value > 0) {
-            speed = fine_wall_config->layer_refinement_speed.value;
+        if (fine_layer && fine_layer_config->fine_layer_speed.value > 0) {
+            speed = fine_layer_config->fine_layer_speed.value;
             if (sloped)
                 speed = std::min(speed, m_config.scarf_joint_speed.get_abs_value(speed));
         } else if (path.role() == erPerimeter) {
@@ -9754,16 +9763,16 @@ std::string GCode::_extrude_piece(const ExtrusionPath &path, const std::string &
         }
         // Orca: Over the ramp of a scarf joint, the wall of the layer thickens from the height of a pass to its own, so
         // its flow rises at any one speed. With a flow limited joint speed, the whole ramp, falling or rising, prints at
-        // one speed: no faster than the fine walls on one side or the wall of the layer on the other, so that the flow
+        // one speed: no faster than the fine layers on one side or the wall of the layer on the other, so that the flow
         // changes with the section only, and slow enough that it rises no faster than the extrusion rate smoothing
         // slope, 300 mm³/s² where that is not set. Off the ramp, the printer accelerates or decelerates to the speed of
         // either side on a line of one section, which pressure advance follows. The ramp never asks the hot end for more
         // flow than the wall past it.
-        if (fine_wall && ! path.z_contoured && sloped == nullptr && fine_wall_config != &m_config &&
-            fine_wall_config->layer_refinement_joint_speed.value == FineWallJointSpeed::FlowLimited) {
+        if (fine_layer && ! path.z_contoured && sloped == nullptr && fine_layer_config != &m_config &&
+            fine_layer_config->fine_layer_joint_speed.value == FineLayerJointSpeed::FlowLimited) {
             const double layer_height = m_layer->height;
             const double pass_height  = layer_height /
-                layer_refinement_pass_count(layer_height, fine_wall_config->layer_refinement_height.value);
+                fine_layer_pass_count(layer_height, fine_layer_config->fine_layer_height.value);
             if (path.height > pass_height + EPSILON && layer_height > pass_height + EPSILON) {
                 // The section of a line of this width at a height, scaled to the flow of the wall of the layer, ratios
                 // included. A piece of the ramp has the flow of that wall scaled by its height (ramp_outer_wall()), so
@@ -9786,7 +9795,7 @@ std::string GCode::_extrude_piece(const ExtrusionPath &path, const std::string &
                 // Over the length of the ramp at speed v, the flow rises by v times the gain in section, in the time of
                 // the length over v: a slope of v² times the gain over the length.
                 const double gain   = section(layer_height) - section(pass_height);
-                const double length = fine_wall_config->layer_refinement_scarf_length.value;
+                const double length = fine_layer_config->fine_layer_scarf_length.value;
                 const double slope  = m_config.max_volumetric_extrusion_rate_slope.value > 0. ?
                     m_config.max_volumetric_extrusion_rate_slope.value : 300.;
                 if (gain > 0. && length > 0.)
@@ -9937,19 +9946,19 @@ std::string GCode::_extrude_piece(const ExtrusionPath &path, const std::string &
             
             ConfigOptionPercents         overhang_overlap_levels({90, 75, 50, 25, 13, 0});
 
-            // Orca: A line of a fine wall gets the overhang speed and fan of the wall of the layer it replaces: it is measured
+            // Orca: A line of a fine layer gets the overhang speed and fan of the wall of the layer it replaces: it is measured
             // from the outline of the layer against the layer below. All passes of a layer and all turns of a helix then
             // print alike where they run over the same stretch of the outline.
-            if (fine_wall) {
-                if (m_fine_wall_outline_layer != m_layer) {
-                    m_fine_wall_outline_layer = m_layer;
-                    m_fine_wall_outline       = std::make_shared<const AABBTreeLines::LinesDistancer<Linef3>>(to_unscaled_linesf3(m_layer->lslices));
-                    // The outer wall of the layer, of the region whose flows the passes take (see Layer::apply_refinement()).
+            if (fine_layer) {
+                if (m_fine_layer_outline_layer != m_layer) {
+                    m_fine_layer_outline_layer = m_layer;
+                    m_fine_layer_outline       = std::make_shared<const AABBTreeLines::LinesDistancer<Linef3>>(to_unscaled_linesf3(m_layer->lslices));
+                    // The outer wall of the layer, of the region whose flows the passes take (see Layer::apply_fine_layers()).
                     const auto refined = std::find_if(m_layer->regions().begin(), m_layer->regions().end(),
-                                                      [](const LayerRegion *layerm) { return ! layerm->refinement_passes.empty(); });
-                    m_fine_wall_width  = refined == m_layer->regions().end() ? 0.f : (*refined)->flow(frExternalPerimeter).width();
+                                                      [](const LayerRegion *layerm) { return ! layerm->fine_layer_passes.empty(); });
+                    m_fine_layer_width  = refined == m_layer->regions().end() ? 0.f : (*refined)->flow(frExternalPerimeter).width();
                 }
-                m_extrusion_quality_estimator.set_fine_wall_outline(m_fine_wall_outline, m_fine_wall_width);
+                m_extrusion_quality_estimator.set_fine_layer_outline(m_fine_layer_outline, m_fine_layer_width);
             }
             const ExtrusionPath &estimated_path = path;
 
@@ -10006,7 +10015,7 @@ std::string GCode::_extrude_piece(const ExtrusionPath &path, const std::string &
                                                                               ref_speed, speed, NOZZLE_CONFIG(slowdown_for_curled_perimeters),
                                                                               fan_overlap_threshold);
             }
-            m_extrusion_quality_estimator.set_fine_wall_outline(nullptr);
+            m_extrusion_quality_estimator.set_fine_layer_outline(nullptr);
             if (!NOZZLE_CONFIG(enable_overhang_speed))
                 for (ProcessedPoint &point : new_points)
                     point.speed = speed;
@@ -10099,27 +10108,27 @@ std::string GCode::_extrude_piece(const ExtrusionPath &path, const std::string &
     char buf[64];
     assert(is_decimal_separator_point());
 
-    // Orca: The passes of a fine wall get their own fan speed, which the cooling buffer applies unless an overhang or
-    // internal bridge fan speed is requested. The speed is a setting of the region, so it travels with the marker.
+    // Orca: The fine layers get a fan speed of their own, a filament setting, which the cooling buffer applies unless
+    // an overhang or internal bridge fan speed is requested. The speed travels with the marker.
     if (m_enable_cooling_markers) {
-        const int fine_wall_fan_speed = fine_wall ? m_config.layer_refinement_fan_speed.value : 0;
-        if (fine_wall_fan_speed > 0) {
-            if (! m_is_role_based_fan_on[erFineWall] || m_role_based_fan_marker_layer[erFineWall] != m_layer_index ||
-                m_fine_wall_fan_speed != fine_wall_fan_speed) {
-                gcode += ";_FINE_WALL_FAN_START S" + std::to_string(fine_wall_fan_speed) + "\n";
-                m_is_role_based_fan_on[erFineWall]         = true;
-                m_role_based_fan_marker_layer[erFineWall] = m_layer_index;
-                m_fine_wall_fan_speed                      = fine_wall_fan_speed;
+        const int fine_layer_fan_speed = fine_layer ? FILAMENT_CONFIG(fine_layer_fan_speed) : -1;
+        if (fine_layer_fan_speed >= 0) {
+            if (! m_is_role_based_fan_on[erFineLayer] || m_role_based_fan_marker_layer[erFineLayer] != m_layer_index ||
+                m_fine_layer_fan_speed != fine_layer_fan_speed) {
+                gcode += ";_FINE_LAYER_FAN_START S" + std::to_string(fine_layer_fan_speed) + "\n";
+                m_is_role_based_fan_on[erFineLayer]         = true;
+                m_role_based_fan_marker_layer[erFineLayer] = m_layer_index;
+                m_fine_layer_fan_speed                      = fine_layer_fan_speed;
             }
-        } else if (m_is_role_based_fan_on[erFineWall]) {
-            gcode += ";_FINE_WALL_FAN_END\n";
-            m_is_role_based_fan_on[erFineWall]         = false;
-            m_role_based_fan_marker_layer[erFineWall] = -1;
+        } else if (m_is_role_based_fan_on[erFineLayer]) {
+            gcode += ";_FINE_LAYER_FAN_END\n";
+            m_is_role_based_fan_on[erFineLayer]         = false;
+            m_role_based_fan_marker_layer[erFineLayer] = -1;
         }
     }
 
-    // Orca: The G-code viewer shows the passes of a fine wall as a feature type of their own.
-    if (const ExtrusionRole processor_role = fine_wall ? erFineWall : path.role(); processor_role != m_last_processor_extrusion_role) {
+    // Orca: The G-code viewer shows the passes of a fine layer as a feature type of their own.
+    if (const ExtrusionRole processor_role = fine_layer ? erFineLayer : path.role(); processor_role != m_last_processor_extrusion_role) {
         m_last_processor_extrusion_role = processor_role;
         sprintf(buf, ";%s%s\n", GCodeProcessor::reserved_tag(GCodeProcessor::ETags::Role).c_str(), ExtrusionEntity::role_to_string(m_last_processor_extrusion_role).c_str());
         gcode += buf;
@@ -10613,7 +10622,7 @@ std::string GCode::extrusion_role_to_string_for_parser(const ExtrusionRole & rol
     switch (role) {
         case erPerimeter: return "Perimeter";
         case erExternalPerimeter:
-        case erFineWall: return "ExternalPerimeter";
+        case erFineLayer: return "ExternalPerimeter";
         case erOverhangPerimeter: return "OverhangPerimeter";
         case erInternalInfill: return "InternalInfill";
         case erSolidInfill: return "SolidInfill";
@@ -10901,12 +10910,12 @@ std::string GCode::travel_to(const Point& point, ExtrusionRole role, std::string
     }
 
 
-    // Orca: A fine wall pass above the one before is approached from above, once the nozzle has retracted and wiped
+    // Orca: A fine layer pass above the one before is approached from above, once the nozzle has retracted and wiped
     // where the pass before ended.
-    if (m_fine_wall_from_above) {
-        m_fine_wall_from_above = false;
+    if (m_fine_layer_from_above) {
+        m_fine_layer_from_above = false;
         if (m_writer.get_position().z() < m_nominal_z + 0.1 - EPSILON)
-            gcode += m_writer.travel_to_z(m_nominal_z + 0.1, "approach fine wall pass from above", true);
+            gcode += m_writer.travel_to_z(m_nominal_z + 0.1, "approach fine layer pass from above", true);
     }
 
     // if needed, write the gcode_label_objects_end then gcode_label_objects_start
@@ -10989,15 +10998,15 @@ LiftType GCode::to_lift_type(ZHopType z_hop_types) {
 
 bool GCode::needs_retraction(const Polyline &travel, ExtrusionRole role, LiftType& lift_type)
 {
-    if (travel.length() < scale_(FILAMENT_CONFIG(retraction_minimum_travel)) && ! (m_fine_wall_tip && m_last_processor_extrusion_role == erFineWall)) {
+    if (travel.length() < scale_(FILAMENT_CONFIG(retraction_minimum_travel)) && ! (m_fine_layer_tip && m_last_processor_extrusion_role == erFineLayer)) {
         // skip retraction if the move is shorter than the configured threshold
         return false;
     }
-    // Orca: A short travel from a fine wall goes without a retraction: on its thin passes the restart after each
+    // Orca: A short travel from a fine layer goes without a retraction: on its thin passes the restart after each
     // retraction would show as a seam.
     // A pass ending in the tip of a scarf wedge always retracts, as the prototype does: the tip would ooze.
-    if (m_last_processor_extrusion_role == erFineWall && ! m_fine_wall_tip &&
-        travel.length() < scale_(m_config.layer_refinement_travel_without_retraction.value))
+    if (m_last_processor_extrusion_role == erFineLayer && ! m_fine_layer_tip &&
+        travel.length() < scale_(m_config.fine_layer_travel_without_retraction.value))
         return false;
 
     //BBS: input travel polyline must be in current plate coordinate system

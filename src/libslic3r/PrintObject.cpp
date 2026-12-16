@@ -530,14 +530,16 @@ static void anchor_bridges_in_neighbours(const LayerPtrs &layers, ThrowOnCancel 
     throw_on_cancel();
 }
 
+// Orca: Names the layer on which the geometry code failed, which its own message does not tell. `message` is a
+// translated sentence with the height of the layer as %1% and the error as %2%.
+[[noreturn]] static void throw_layer_error(const std::string &message, const Layer &layer, const std::exception &ex)
+{
+    throw Slic3r::SlicingError(format(message, layer.print_z, ex.what()));
+}
+
 // 1) Merges typed region slices into stInternal type.
 // 2) Increases an "extra perimeters" counter at region slices where needed.
 // 3) Generates perimeters, gap fills and fill regions (fill regions of type stInternal).
-// Orca: Names the step and the layer on which the geometry code failed, which its own message does not tell.
-[[noreturn]] static void throw_layer_error(const std::string &step, const Layer &layer, const std::exception &ex)
-{
-    throw Slic3r::SlicingError(format(_u8L("%1% failed on the layer at %2% mm: %3%"), step, layer.print_z, ex.what()));
-}
 
 void PrintObject::make_perimeters()
 {
@@ -638,7 +640,8 @@ void PrintObject::make_perimeters()
                 try {
                     m_layers[layer_idx]->make_perimeters();
                 } catch (const Slic3r::LogicError &ex) {
-                    throw_layer_error(_u8L("Generating walls"), *m_layers[layer_idx], ex);
+                    // TRN: %1% is the height of the layer in mm, %2% the error.
+                    throw_layer_error(_u8L("Generating walls failed on the layer at %1% mm: %2%"), *m_layers[layer_idx], ex);
                 }
             }
         }
@@ -646,20 +649,20 @@ void PrintObject::make_perimeters()
     m_print->throw_if_canceled();
     BOOST_LOG_TRIVIAL(debug) << "Generating perimeters in parallel - end";
 
-    this->apply_layer_refinement();
+    this->apply_fine_layers();
 
     this->set_done(posPerimeters);
 }
 
-// Orca: Slices the object between its layers where a region has a fine wall layer height and lets these layers
+// Orca: Slices the object between its layers where a region has a fine layer height and lets these layers
 // print their outer surface in thinner passes.
-void PrintObject::apply_layer_refinement()
+void PrintObject::apply_fine_layers()
 {
     for (Layer *layer : m_layers) {
-        layer->refinement_lowered.clear();
-        layer->has_fine_walls = false;
+        layer->fine_layer_lowered.clear();
+        layer->has_fine_layers = false;
         for (LayerRegion *layerm : layer->regions())
-            layerm->refinement_passes.clear();
+            layerm->fine_layer_passes.clear();
     }
 
     const PrintConfig &print_config = m_print->config();
@@ -675,7 +678,7 @@ void PrintObject::apply_layer_refinement()
         const Layer &layer = *m_layers[layer_idx];
         for (const LayerRegion *layerm : layer.regions())
             if (! layerm->slices.empty())
-                if (const int count = layer_refinement_pass_count(layer.height, layerm->region().config().layer_refinement_height.value); count > 1)
+                if (const int count = fine_layer_pass_count(layer.height, layerm->region().config().fine_layer_height.value); count > 1)
                     if (std::vector<size_t> &layer_ids = layers_by_count[count]; layer_ids.empty() || layer_ids.back() != layer_idx)
                         layer_ids.emplace_back(layer_idx);
     }
@@ -708,9 +711,10 @@ void PrintObject::apply_layer_refinement()
                 m_print->throw_if_canceled();
                 if (! sub_slices[layer_idx].empty())
                     try {
-                        m_layers[layer_idx]->apply_refinement(sub_slices[layer_idx]);
+                        m_layers[layer_idx]->apply_fine_layers(sub_slices[layer_idx]);
                     } catch (const Slic3r::LogicError &ex) {
-                        throw_layer_error(_u8L("Generating fine walls"), *m_layers[layer_idx], ex);
+                        // TRN: %1% is the height of the layer in mm, %2% the error.
+                        throw_layer_error(_u8L("Generating fine layers failed on the layer at %1% mm: %2%"), *m_layers[layer_idx], ex);
                     }
             }
         }
@@ -924,7 +928,8 @@ void PrintObject::infill()
                     try {
                         m_layers[layer_idx]->make_fills(&m_adaptive_fill_octrees, this->m_lightning_generator.get());
                     } catch (const Slic3r::LogicError &ex) {
-                        throw_layer_error(_u8L("Generating infill"), *m_layers[layer_idx], ex);
+                        // TRN: %1% is the height of the layer in mm, %2% the error.
+                        throw_layer_error(_u8L("Generating infill failed on the layer at %1% mm: %2%"), *m_layers[layer_idx], ex);
                     }
                 }
             }
@@ -1869,12 +1874,12 @@ bool PrintObject::invalidate_state_by_config_options(
                opt_key == "outer_wall_line_width"
             || opt_key == "outer_wall_filament_id"
             || opt_key == "inner_wall_filament_id"
-            || opt_key == "layer_refinement_height"
-            || opt_key == "layer_refinement_scarf_length"
-            || opt_key == "layer_refinement_joint_overlap"
-            || opt_key == "layer_refinement_min_step"
-            || opt_key == "layer_refinement_helical"
-            || opt_key == "layer_refinement_wall_overlap"
+            || opt_key == "fine_layer_height"
+            || opt_key == "fine_layer_scarf_length"
+            || opt_key == "fine_layer_joint_overlap"
+            || opt_key == "fine_layer_min_step"
+            || opt_key == "fine_layer_helical"
+            || opt_key == "fine_layer_wall_overlap"
             || opt_key == "fuzzy_skin"
             || opt_key == "fuzzy_skin_thickness"
             || opt_key == "fuzzy_skin_point_distance"
@@ -1940,13 +1945,13 @@ bool PrintObject::invalidate_state_by_config_options(
             || opt_key == "inner_wall_speed"
             || opt_key == "internal_solid_infill_speed"
             || opt_key == "top_surface_speed"
-            || opt_key == "layer_refinement_speed"
-            || opt_key == "layer_refinement_joint_speed"
-            || opt_key == "layer_refinement_acceleration"
-            || opt_key == "layer_refinement_chain_passes"
-            || opt_key == "layer_refinement_travel_without_retraction"
-            || opt_key == "layer_refinement_fan_speed"
-            || opt_key == "layer_refinement_z_from_above"
+            || opt_key == "fine_layer_speed"
+            || opt_key == "fine_layer_joint_speed"
+            || opt_key == "fine_layer_acceleration"
+            || opt_key == "fine_layer_chain_passes"
+            || opt_key == "fine_layer_travel_without_retraction"
+            || opt_key == "fine_layer_flow_ratio"
+            || opt_key == "fine_layer_z_from_above"
             || opt_key == "bed_mesh_min"
             || opt_key == "bed_mesh_max"
             || opt_key == "adaptive_bed_mesh_margin"

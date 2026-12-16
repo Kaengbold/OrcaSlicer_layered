@@ -46,15 +46,30 @@ namespace sla {
     class IndexedMesh;
 };
 
-// Orca: Number of passes a layer of `layer_height` is refined into for the fine wall layer height `pass_height`,
-// 1 when the layer is not refined. See docs/HLSD/layer-refinement.md.
-inline int layer_refinement_pass_count(double layer_height, double pass_height)
+// Orca: Number of passes a layer of `layer_height` is refined into for the fine layer height `pass_height`,
+// 1 when the layer is not refined. See docs/HLSD/fine-layers.md.
+inline int fine_layer_pass_count(double layer_height, double pass_height)
 {
     // Thinner passes cannot be extruded reliably.
     constexpr double min_pass_height = 0.02;
-    if (pass_height <= 0. || layer_height < 2. * min_pass_height)
+    // Tolerates the rounding of layer heights such as 0.06 / 0.02 = 2.999...
+    constexpr double tolerance = 1e-6;
+    if (pass_height <= 0. || layer_height < 2. * min_pass_height - tolerance)
         return 1;
-    return std::clamp(int(std::lround(layer_height / pass_height)), 1, int(layer_height / min_pass_height));
+    return std::clamp(int(std::lround(layer_height / pass_height)), 1, int(layer_height / min_pass_height + tolerance));
+}
+
+// Orca: The fine layer height `pass_height` as the fine layers of a layer of `layer_height` really get it: the layer
+// height divided by their number, to three decimals where that gives as many fine layers. A height too large for two
+// fine layers per layer is lowered to half the layer height. Returns `pass_height` where no layer can be refined.
+inline double fine_layer_rounded_height(double layer_height, double pass_height)
+{
+    if (pass_height <= 0. || fine_layer_pass_count(layer_height, layer_height / 2.) < 2)
+        return pass_height;
+    const int    count   = std::max(2, fine_layer_pass_count(layer_height, pass_height));
+    const double exact   = layer_height / count;
+    const double rounded = std::round(exact * 1000.) / 1000.;
+    return fine_layer_pass_count(layer_height, rounded) == count ? rounded : exact;
 }
 
 class LayerRegion
@@ -102,9 +117,9 @@ public:
     // (this collection contains only ExtrusionEntityCollection objects)
     ExtrusionEntityCollection   fills;
 
-    // Orca: The passes of the layer refinement, lowest first, the top one at print_z. They are printed before the
+    // Orca: The fine layers, lowest first, the top one at print_z. They are printed before the
     // other extrusions of the layer, the lower ones under print_z.
-    struct RefinementPass
+    struct FineLayerPass
     {
         // Top of the pass relative to print_z, negative. For a helix, the top of its lowest turn.
         double                      z_offset;
@@ -115,7 +130,7 @@ public:
         // Empty for a flat pass.
         std::vector<double>         turn_offsets;
     };
-    std::vector<RefinementPass> refinement_passes;
+    std::vector<FineLayerPass> fine_layer_passes;
 
     Flow    flow(FlowRole role) const;
     Flow    flow(FlowRole role, double layer_height) const;
@@ -140,7 +155,7 @@ public:
     void    export_region_fill_surfaces_to_svg_debug(const char *name) const;
 
     // Is there any valid extrusion assigned to this LayerRegion?
-    bool    has_extrusions() const { return ! this->perimeters.entities.empty() || ! this->fills.entities.empty() || ! this->refinement_passes.empty(); }
+    bool    has_extrusions() const { return ! this->perimeters.entities.empty() || ! this->fills.entities.empty() || ! this->fine_layer_passes.empty(); }
     //BBS
     void    simplify_infill_extrusion_entity() { simplify_entity_collection(&fills); }
     void    simplify_wall_extrusion_entity() { simplify_entity_collection(&perimeters); }
@@ -196,12 +211,12 @@ public:
     // These lslices are also used to detect overhangs and overlaps between successive layers, therefore it is important
     // that the 1st lslice is not compensated by the Elephant foot compensation algorithm.
     ExPolygons 				 lslices;
-    // Orca: Where the passes of the layer refinement leave the top of the layer under print_z, as where the top pass
+    // Orca: Where the fine layers leave the top of the layer under print_z, as where the top pass
     // lies further in than the layer. Nothing is ironed there.
-    Polygons                 refinement_lowered;
-    // Orca: Whether passes of the layer refinement print on this layer. Its walls thinner than the layer are then fine
+    Polygons                 fine_layer_lowered;
+    // Orca: Whether fine layers print on this layer. Its walls thinner than the layer are then fine
     // walls, whatever region they belong to.
-    bool                     has_fine_walls { false };
+    bool                     has_fine_layers { false };
     ExPolygons 				 lslices_extrudable;  // BBS: the extrudable part of lslices used for tree support
     std::vector<BoundingBox> lslices_bboxes;
     // Orca: for separated infills / per-model centering / octree infills. Aligned with lslices: for each
@@ -242,9 +257,9 @@ public:
     // Moves a strip of the regions supported next to a bridge of another region to the bridge to anchor on.
     void                    anchor_bridges_in_neighbours();
     void                    make_perimeters();
-    // Orca: Replaces the outer surface of the regions with a fine wall layer height by thinner passes. `sub_slices`
+    // Orca: Replaces the outer surface of the regions with a fine layer height by thinner passes. `sub_slices`
     // maps a pass count to the outlines of the object at the middle of each pass, lowest first.
-    void                    apply_refinement(const std::map<int, std::vector<ExPolygons>> &sub_slices);
+    void                    apply_fine_layers(const std::map<int, std::vector<ExPolygons>> &sub_slices);
     // Phony version of make_fills() without parameters for Perl integration only.
     void                    make_fills() { this->make_fills(nullptr); }
     void                    make_fills(const FillAdaptive::RegionOctrees* fill_octrees, FillLightning::Generator* lightning_generator = nullptr);

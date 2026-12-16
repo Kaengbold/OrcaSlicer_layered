@@ -1,5 +1,5 @@
 # Fork-only test build: macOS Universal (arm64 + x86_64) alone, for trying the
-# layer refinement branch on a Mac. Remove this file before opening a pull
+# fine layers branch on a Mac. Remove this file before opening a pull
 # request against OrcaSlicer/OrcaSlicer.
 name: Build macOS (test)
 

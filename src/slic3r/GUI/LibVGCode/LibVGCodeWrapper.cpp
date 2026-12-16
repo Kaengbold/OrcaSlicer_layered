@@ -124,7 +124,7 @@ Slic3r::ExtrusionRole convert(EGCodeExtrusionRole role)
     case EGCodeExtrusionRole::Brim:                     { return Slic3r::ExtrusionRole::erBrim; }
     case EGCodeExtrusionRole::SupportTransition:        { return Slic3r::ExtrusionRole::erSupportTransition; }
     case EGCodeExtrusionRole::Mixed:                    { return Slic3r::ExtrusionRole::erMixed; }
-    case EGCodeExtrusionRole::FineWall:                 { return Slic3r::ExtrusionRole::erFineWall; }
+    case EGCodeExtrusionRole::FineLayer:                 { return Slic3r::ExtrusionRole::erFineLayer; }
     default:                                            { return Slic3r::ExtrusionRole::erNone; }
     }
 }
@@ -154,7 +154,7 @@ EGCodeExtrusionRole convert(Slic3r::ExtrusionRole role)
     case Slic3r::ExtrusionRole::erBrim:                        { return EGCodeExtrusionRole::Brim; }
     case Slic3r::ExtrusionRole::erSupportTransition:           { return EGCodeExtrusionRole::SupportTransition; }
     case Slic3r::ExtrusionRole::erMixed:                       { return EGCodeExtrusionRole::Mixed; }
-    case Slic3r::ExtrusionRole::erFineWall:                    { return EGCodeExtrusionRole::FineWall; }
+    case Slic3r::ExtrusionRole::erFineLayer:                    { return EGCodeExtrusionRole::FineLayer; }
     default:                                                   { return EGCodeExtrusionRole::None; }
     }
 }

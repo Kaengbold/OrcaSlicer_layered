@@ -96,7 +96,7 @@ public:
         FuzzySkin,
         MmSegmentation,
         PaintedModifier,
-        FineWalls,
+        FineLayers,
         TextureDisplacement,
         Emboss,
         Svg,

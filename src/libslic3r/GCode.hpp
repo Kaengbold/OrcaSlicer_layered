@@ -599,9 +599,9 @@ protected:
     {
         ObjectByExtruder() : support(nullptr), support_extrusion_role(erNone) {}
         const ExtrusionEntityCollection  *support;
-        // Orca: Regions of the object layer with passes of the layer refinement to print with this extruder,
+        // Orca: Regions of the object layer with fine layers to print with this extruder,
         // under the layer and before its other extrusions.
-        std::vector<const LayerRegion*>   refinement;
+        std::vector<const LayerRegion*>   fine_layers;
         // erSupportMaterial / erSupportMaterialInterface / erSupportTransition or erMixed.
         ExtrusionRole                     support_extrusion_role;
 
@@ -733,15 +733,15 @@ protected:
     std::map<unsigned int, IslandOrderCacheEntry> m_ordering_cache;
 
     ExtrusionQualityEstimator m_extrusion_quality_estimator;
-    // Orca: The outline of the layer the lines of a fine wall are measured from for their overhang, the width of the outer
+    // Orca: The outline of the layer the lines of a fine layer are measured from for their overhang, the width of the outer
     // wall of the layer they are judged with, and that layer.
-    const Layer                                                 *m_fine_wall_outline_layer { nullptr };
-    std::shared_ptr<const AABBTreeLines::LinesDistancer<Linef3>> m_fine_wall_outline;
-    float                                                        m_fine_wall_width { 0.f };
-    // Orca: The last extrusion was a pass of a fine wall ending in the tip of a scarf wedge.
-    bool                                                         m_fine_wall_tip { false };
-    // Orca: The next travel goes to a fine wall pass above the one before, to be approached from above.
-    bool                                                         m_fine_wall_from_above { false };
+    const Layer                                                 *m_fine_layer_outline_layer { nullptr };
+    std::shared_ptr<const AABBTreeLines::LinesDistancer<Linef3>> m_fine_layer_outline;
+    float                                                        m_fine_layer_width { 0.f };
+    // Orca: The last extrusion was a pass of a fine layer ending in the tip of a scarf wedge.
+    bool                                                         m_fine_layer_tip { false };
+    // Orca: The next travel goes to a fine layer pass above the one before, to be approached from above.
+    bool                                                         m_fine_layer_from_above { false };
 
 
     /* Origin of print coordinates expressed in unscaled G-code coordinates.
@@ -835,8 +835,8 @@ protected:
     // ORCA: Add support for role based fan speed control
     std::array<bool, ExtrusionRole::erCount> m_is_role_based_fan_on;
     std::array<int, ExtrusionRole::erCount>  m_role_based_fan_marker_layer;
-    // Orca: The fan speed of the fine wall fan region open in the G-code, see layer_refinement_fan_speed.
-    int                                      m_fine_wall_fan_speed { 0 };
+    // Orca: The fan speed of the fine layer fan region open in the G-code, see fine_layer_fan_speed.
+    int                                      m_fine_layer_fan_speed { 0 };
     // Markers for the Pressure Equalizer to recognize the extrusion type.
     // The Pressure Equalizer removes the markers from the final G-code.
     bool                                m_enable_extrusion_role_markers;

@@ -522,7 +522,7 @@ void Layer::make_perimeters()
 }
 
 // Orca: Appends the runs of the closed `loop` inside `zone` to `out`, as a loop if all of it is inside.
-static void append_refinement_loop(const Polygon &loop, const ExPolygons &zone, const ExtrusionPath &templ, ExtrusionEntityCollection &out)
+static void append_fine_layer_loop(const Polygon &loop, const ExPolygons &zone, const ExtrusionPath &templ, ExtrusionEntityCollection &out)
 {
     // Start the loop outside the zone if it leaves it, so that no run is cut at the first point.
     const auto outside = std::find_if(loop.points.begin(), loop.points.end(), [&zone](const Point &point) {
@@ -550,7 +550,7 @@ static void append_refinement_loop(const Polygon &loop, const ExPolygons &zone, 
 
 // Orca: Follow the coarse contour away from each fine-to-coarse junction. An
 // unrestricted offset of the fine zone would also reach nearby parallel walls.
-static Polygons refinement_joint_areas(const Polygons &outline, const Polygons &zone, float width, double length)
+static Polygons fine_layer_joint_areas(const Polygons &outline, const Polygons &zone, float width, double length)
 {
     Polylines approaches;
     for (const Polyline &run : diff_pl(offset(outline, -0.5f * width), zone)) {
@@ -567,7 +567,7 @@ static Polygons refinement_joint_areas(const Polygons &outline, const Polygons &
     return union_(offset(approaches, 0.5f * width, jtRound, DefaultLineMiterLimit, etOpenRound));
 }
 
-// Orca: Distance of a point to a fine zone, 0 inside it. The joints of a fine wall ramp over this distance.
+// Orca: Distance of a point to a fine zone, 0 inside it. The joints of a fine layer ramp over this distance.
 class ZoneDistance
 {
 public:
@@ -752,7 +752,7 @@ static void collect_open_outer_walls(ExtrusionEntityCollection &collection, std:
     }
 }
 
-// Orca: Splices the open stretches of the top pass of a fine wall with the outer walls of the layer they meet into one
+// Orca: Splices the open stretches of the top pass of a fine layer with the outer walls of the layer they meet into one
 // line, as the merge pass of the prototype: the top of every layer is one line through fine and coarse, without a start
 // or an end at the joints. The stretches spliced are taken out of `stretches`.
 static void splice_top_passes(std::vector<LayerRegion*> &regions, std::vector<std::unique_ptr<ExtrusionPath>> &stretches)
@@ -895,14 +895,14 @@ static int island_of(const ExPolygons &islands, const Point &point)
     return closest;
 }
 
-using RefinementIslands = std::vector<std::vector<std::pair<int, std::unique_ptr<ExtrusionEntityCollection>>>>;
+using FineLayerIslands = std::vector<std::vector<std::pair<int, std::unique_ptr<ExtrusionEntityCollection>>>>;
 
 // Orca: Takes the islands whose passes are each one closed outer wall out of `pass_islands` (lines of each pass by
 // island, lowest pass first) and appends them to `out` as helices rising from the lowest pass to print_z: a flat turn
 // on the layer below, a turn that ramps the flow up as it rises off it, a turn for each further pass, and a flat
 // turn at print_z that ramps the flow down, so that the bottom and the top of the layer stay flat. Each turn follows
 // the outline of its pass, opened at the point closest to the back of the top one.
-static void make_refinement_helices(RefinementIslands &pass_islands, double pass_height, std::vector<LayerRegion::RefinementPass> &out)
+static void make_fine_layer_helices(FineLayerIslands &pass_islands, double pass_height, std::vector<LayerRegion::FineLayerPass> &out)
 {
     const int  count       = int(pass_islands.size());
     const auto single_loop = [](const ExtrusionEntityCollection &extrusions) -> const ExtrusionLoop* {
@@ -934,7 +934,7 @@ static void make_refinement_helices(RefinementIslands &pass_islands, double pass
         const Polygon top_polygon = single_loop(**stack.back())->polygon();
         const Point   seam        = *std::max_element(top_polygon.points.begin(), top_polygon.points.end(),
             [](const Point &l, const Point &r) { return l.y() < r.y() || (l.y() == r.y() && l.x() > r.x()); });
-        LayerRegion::RefinementPass helix { - (count - 1) * pass_height };
+        LayerRegion::FineLayerPass helix { - (count - 1) * pass_height };
         for (int turn = 0; turn <= count; ++ turn) {
             const int            pass    = std::min(turn, count - 1);
             const ExtrusionLoop &loop    = *single_loop(**stack[pass]);
@@ -967,7 +967,7 @@ static void make_refinement_helices(RefinementIslands &pass_islands, double pass
 // walls keep the layer height. Where a pass outline lies further out, the zone widens to it; where it lies further in,
 // only that stretch of the inner walls is cut out of the core. A feature too thin for a core is printed by the passes
 // alone.
-void Layer::apply_refinement(const std::map<int, std::vector<ExPolygons>> &sub_slices)
+void Layer::apply_fine_layers(const std::map<int, std::vector<ExPolygons>> &sub_slices)
 {
     // Regions refined into the same number of passes are refined as one, with the settings of the first of them.
     struct Group
@@ -983,7 +983,7 @@ void Layer::apply_refinement(const std::map<int, std::vector<ExPolygons>> &sub_s
         const PrintRegionConfig &config = layerm->region().config();
         // A fuzzy wall keeps the layer height, and so does a region without walls.
         const bool fuzzy   = config.fuzzy_skin.value != FuzzySkinType::None && config.fuzzy_skin.value != FuzzySkinType::Disabled_fuzzy;
-        const int  count   = fuzzy || config.wall_loops.value < 1 ? 1 : layer_refinement_pass_count(height, config.layer_refinement_height.value);
+        const int  count   = fuzzy || config.wall_loops.value < 1 ? 1 : fine_layer_pass_count(height, config.fine_layer_height.value);
         if (count < 2 || sub_slices.find(count) == sub_slices.end()) {
             append(unrefined, to_expolygons(layerm->slices.surfaces));
             continue;
@@ -1020,7 +1020,7 @@ void Layer::apply_refinement(const std::map<int, std::vector<ExPolygons>> &sub_s
         const Flow                     flow        = layerm.flow(frPerimeter);
         // A wall of a pass takes the place of a wall of the layer: its spacing, and the overlap of a thin line with
         // a thick one.
-        const float overlap       = float(0.5 * (1. - 0.25 * PI) * (pass_height + height) * config.layer_refinement_wall_overlap.value / 100.);
+        const float overlap       = float(0.5 * (1. - 0.25 * PI) * (pass_height + height) * config.fine_layer_wall_overlap.value / 100.);
         const Flow  fine_ext_flow = layerm.flow(frExternalPerimeter, pass_height).with_width(ext_flow.spacing() + overlap);
         const Flow  fine_flow     = layerm.flow(frPerimeter, pass_height).with_width(flow.spacing() + overlap);
         // Depth of the boundary between the outer wall of the layer and its first inner wall, and from one inner wall
@@ -1063,7 +1063,7 @@ void Layer::apply_refinement(const std::map<int, std::vector<ExPolygons>> &sub_s
         // through the depth of the walls. Gaps shorter than a millimetre between such stretches are refined too, so
         // that the joints do not pile up on a curved outline.
         bool restricted = false;
-        if (const double min_step = config.layer_refinement_min_step.value; min_step > 0.) {
+        if (const double min_step = config.fine_layer_min_step.value; min_step > 0.) {
             const Polygons steps = opening(intersection(diff(all, common), zone_area), float(scale_(min_step) / 2.));
             if (steps.empty())
                 continue;
@@ -1101,14 +1101,14 @@ void Layer::apply_refinement(const std::map<int, std::vector<ExPolygons>> &sub_s
         if (zone.empty())
             continue;
         polygons_append(fine_zones, zone);
-        polygons_append(refinement_lowered, diff(zone, to_polygons(pass_slices.back())));
-        // Where the fine wall ends on a wall carrying on at the layer height, the joint is the scarf of the prototype
+        polygons_append(fine_layer_lowered, diff(zone, to_polygons(pass_slices.back())));
+        // Where the fine layer ends on a wall carrying on at the layer height, the joint is the scarf of the prototype
         // (scripts/layer_combination_coupons.py): over the ramp length, the wall of the layer rises from the height of a
         // pass to its own, and under it the lower passes run on as a wedge thinning out towards the end of the ramp, the
         // lowest the furthest. The passes also run on by the joint overlap. The run-on is measured from the fine zone,
-        // not from the region: only past the ends of the fine wall along the wall.
+        // not from the region: only past the ends of the fine layer along the wall.
         const bool   joints     = ! unrefined.empty() || restricted;
-        const double ramp       = joints ? config.layer_refinement_scarf_length.value : 0.;
+        const double ramp       = joints ? config.fine_layer_scarf_length.value : 0.;
         const double min_height = std::max(0.015, 0.4 * pass_height);
         // A copy, as a structured binding cannot be captured.
         const int    num_passes = count;
@@ -1116,11 +1116,11 @@ void Layer::apply_refinement(const std::map<int, std::vector<ExPolygons>> &sub_s
             double wedge = 0.;
             if (ramp > 0. && pass + 1 < num_passes)
                 wedge = std::clamp(ramp * ((num_passes - pass - 1) - min_height / pass_height) / (num_passes - 1), 0., ramp);
-            return float(scale_(config.layer_refinement_joint_overlap.value + wedge));
+            return float(scale_(config.fine_layer_joint_overlap.value + wedge));
         };
         const double joint_reach = std::max(double(scale_(ramp)), double(run_on(0)));
         const Polygons joint_areas = joint_reach > 0. ?
-            refinement_joint_areas(outline, zone, float(ext_flow.scaled_width()), joint_reach) : Polygons{};
+            fine_layer_joint_areas(outline, zone, float(ext_flow.scaled_width()), joint_reach) : Polygons{};
         if (ramp > 0. && ! joint_areas.empty())
             ramps.push_back({ zone, joint_areas, ramp, pass_height });
 
@@ -1130,7 +1130,7 @@ void Layer::apply_refinement(const std::map<int, std::vector<ExPolygons>> &sub_s
         ext_templ.inset_idx = 0;
         templ.inset_idx     = 0;
         // The lines of each pass by island of the layer.
-        RefinementIslands pass_islands(count);
+        FineLayerIslands pass_islands(count);
         for (int pass = 0; pass < count; ++ pass) {
             const float      extension = run_on(pass);
             const ExPolygons pass_zone = extension > 0. && ! joint_areas.empty() ?
@@ -1142,7 +1142,7 @@ void Layer::apply_refinement(const std::map<int, std::vector<ExPolygons>> &sub_s
                 for (bool outer = true;; outer = false) {
                     const size_t num_extrusions = extrusions->entities.size();
                     for (const Polygon &loop : offset(island, - float(distance)))
-                        append_refinement_loop(loop, pass_zone, outer ? ext_templ : templ, *extrusions);
+                        append_fine_layer_loop(loop, pass_zone, outer ? ext_templ : templ, *extrusions);
                     if (extrusions->entities.size() == num_extrusions)
                         break;
                     distance += outer ? (fine_ext_flow.scaled_spacing() + fine_flow.scaled_spacing()) / 2 : fine_flow.scaled_spacing();
@@ -1158,10 +1158,10 @@ void Layer::apply_refinement(const std::map<int, std::vector<ExPolygons>> &sub_s
                     if (extrusions)
                         wedge_pass(*extrusions, distance, ramp, pass_height, min_height, count, pass + 1);
         }
-        if (config.layer_refinement_helical.value)
-            make_refinement_helices(pass_islands, pass_height, layerm.refinement_passes);
+        if (config.fine_layer_helical.value)
+            make_fine_layer_helices(pass_islands, pass_height, layerm.fine_layer_passes);
         for (int pass = 0; pass < count; ++ pass) {
-            LayerRegion::RefinementPass refinement_pass { - (count - 1 - pass) * pass_height };
+            LayerRegion::FineLayerPass fine_layer_pass { - (count - 1 - pass) * pass_height };
             for (auto &[island, extrusions] : pass_islands[pass]) {
                 if (! extrusions)
                     continue;
@@ -1176,18 +1176,18 @@ void Layer::apply_refinement(const std::map<int, std::vector<ExPolygons>> &sub_s
                             kept.emplace_back(entity);
                     extrusions->entities = std::move(kept);
                 }
-                refinement_pass.islands.insert(refinement_pass.islands.end(), extrusions->entities.size(), island);
-                refinement_pass.extrusions.append(std::move(extrusions->entities));
+                fine_layer_pass.islands.insert(fine_layer_pass.islands.end(), extrusions->entities.size(), island);
+                fine_layer_pass.extrusions.append(std::move(extrusions->entities));
             }
-            if (! refinement_pass.extrusions.entities.empty())
-                layerm.refinement_passes.emplace_back(std::move(refinement_pass));
+            if (! fine_layer_pass.extrusions.entities.empty())
+                layerm.fine_layer_passes.emplace_back(std::move(fine_layer_pass));
         }
     }
     if (fine_zones.empty())
         return;
 
-    has_fine_walls     = true;
-    refinement_lowered = union_(refinement_lowered);
+    has_fine_layers     = true;
+    fine_layer_lowered = union_(fine_layer_lowered);
     fine_zones         = union_(fine_zones);
     for (LayerRegion *layerm : m_regions) {
         remove_extrusions_over(layerm->perimeters, fine_zones);
@@ -1216,11 +1216,11 @@ void Layer::apply_refinement(const std::map<int, std::vector<ExPolygons>> &sub_s
             if (! stretches[idx])
                 continue;
             LayerRegion &layerm = *top_stretches[idx].first;
-            auto it = std::find_if(layerm.refinement_passes.begin(), layerm.refinement_passes.end(),
-                                   [](const LayerRegion::RefinementPass &pass) { return pass.turn_offsets.empty() && std::abs(pass.z_offset) < EPSILON; });
-            if (it == layerm.refinement_passes.end()) {
-                layerm.refinement_passes.push_back({ 0. });
-                it = std::prev(layerm.refinement_passes.end());
+            auto it = std::find_if(layerm.fine_layer_passes.begin(), layerm.fine_layer_passes.end(),
+                                   [](const LayerRegion::FineLayerPass &pass) { return pass.turn_offsets.empty() && std::abs(pass.z_offset) < EPSILON; });
+            if (it == layerm.fine_layer_passes.end()) {
+                layerm.fine_layer_passes.push_back({ 0. });
+                it = std::prev(layerm.fine_layer_passes.end());
             }
             it->islands.emplace_back(top_stretches[idx].second.first);
             it->extrusions.entities.emplace_back(stretches[idx].release());

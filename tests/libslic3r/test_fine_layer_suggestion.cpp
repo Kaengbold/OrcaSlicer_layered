@@ -1,7 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
-#include "libslic3r/FineWallSuggestion.hpp"
+#include "libslic3r/FineLayerSuggestion.hpp"
 #include "libslic3r/Point.hpp"
 #include "libslic3r/TriangleMesh.hpp"
 
@@ -14,7 +14,7 @@ using Catch::Matchers::WithinAbs;
 
 namespace {
 // How many facets of `its` the rules select whose normal points along `axis` (0 x, 1 y, 2 z) with `sign`.
-size_t selected_facing(const indexed_triangle_set &its, const FineWallSuggestion &suggestion, int axis, double sign)
+size_t selected_facing(const indexed_triangle_set &its, const FineLayerSuggestion &suggestion, int axis, double sign)
 {
     size_t count = 0;
     for (size_t idx = 0; idx < its.indices.size(); ++ idx) {
@@ -26,25 +26,25 @@ size_t selected_facing(const indexed_triangle_set &its, const FineWallSuggestion
 }
 } // namespace
 
-TEST_CASE("The step of a layer grows as a face leans over", "[FineWallSuggestion]")
+TEST_CASE("The step of a layer grows as a face leans over", "[FineLayerSuggestion]")
 {
     constexpr double layer_height = 0.2;
     // An upright face leaves no step, a face at 45 degrees one of the layer height.
-    CHECK_THAT(fine_wall_step(0., layer_height), WithinAbs(0., 1e-9));
-    CHECK_THAT(fine_wall_step(std::sqrt(0.5), layer_height), WithinAbs(layer_height, 1e-9));
-    CHECK_THAT(fine_wall_step(-std::sqrt(0.5), layer_height), WithinAbs(layer_height, 1e-9));
+    CHECK_THAT(fine_layer_step(0., layer_height), WithinAbs(0., 1e-9));
+    CHECK_THAT(fine_layer_step(std::sqrt(0.5), layer_height), WithinAbs(layer_height, 1e-9));
+    CHECK_THAT(fine_layer_step(-std::sqrt(0.5), layer_height), WithinAbs(layer_height, 1e-9));
     // A flat top or bottom is a surface of its own, not a wall.
-    CHECK_THAT(fine_wall_step(1., layer_height), WithinAbs(0., 1e-9));
+    CHECK_THAT(fine_layer_step(1., layer_height), WithinAbs(0., 1e-9));
     // A face 2 degrees off flat is not: it leaves a step of almost 6 mm.
-    CHECK(fine_wall_step(std::cos(2. * 3.14159265358979 / 180.), layer_height) > 5.);
+    CHECK(fine_layer_step(std::cos(2. * 3.14159265358979 / 180.), layer_height) > 5.);
 }
 
-TEST_CASE("Outward walls selects the sides of a cube but not its top and bottom", "[FineWallSuggestion]")
+TEST_CASE("Outward walls selects the sides of a cube but not its top and bottom", "[FineLayerSuggestion]")
 {
     const TriangleMesh mesh = make_cube(10., 10., 10.);
-    FineWallRules      rules;
-    rules.mode = FineWallMode::OutwardWalls;
-    const FineWallSuggestion suggestion = suggest_fine_walls(mesh.its, Transform3d::Identity(), rules);
+    FineLayerRules      rules;
+    rules.mode = FineLayerMode::OutwardWalls;
+    const FineLayerSuggestion suggestion = suggest_fine_layers(mesh.its, Transform3d::Identity(), rules);
     REQUIRE(suggestion.selected.size() == mesh.its.indices.size());
     // Two facets per side.
     CHECK(selected_facing(mesh.its, suggestion, 0, 1.) == 2);
@@ -55,27 +55,27 @@ TEST_CASE("Outward walls selects the sides of a cube but not its top and bottom"
     CHECK(selected_facing(mesh.its, suggestion, 2, -1.) == 0);
 }
 
-TEST_CASE("Slope mode leaves the upright sides of a cube alone", "[FineWallSuggestion]")
+TEST_CASE("Slope mode leaves the upright sides of a cube alone", "[FineLayerSuggestion]")
 {
     const TriangleMesh mesh = make_cube(10., 10., 10.);
-    FineWallRules      rules;
-    rules.mode     = FineWallMode::Slope;
+    FineLayerRules      rules;
+    rules.mode     = FineLayerMode::Slope;
     rules.min_step = 0.1;
-    const FineWallSuggestion suggestion = suggest_fine_walls(mesh.its, Transform3d::Identity(), rules);
+    const FineLayerSuggestion suggestion = suggest_fine_layers(mesh.its, Transform3d::Identity(), rules);
     for (size_t idx = 0; idx < suggestion.selected.size(); ++ idx)
         CHECK_FALSE(suggestion.selected[idx]);
 }
 
-TEST_CASE("Slope mode selects the sides of a pyramid", "[FineWallSuggestion]")
+TEST_CASE("Slope mode selects the sides of a pyramid", "[FineLayerSuggestion]")
 {
     // A pyramid 20 mm wide and 10 mm high: its sides lean 45 degrees and step by the layer height.
     const indexed_triangle_set its { { {0, 1, 2}, {0, 3, 4}, {3, 1, 4}, {1, 3, 2}, {3, 0, 2}, {4, 1, 0} },
                                      { {10.f, 10.f, 10.f}, {0.f, 0.f, 0.f}, {20.f, 0.f, 0.f}, {20.f, 20.f, 0.f}, {0.f, 20.f, 0.f} } };
-    FineWallRules rules;
-    rules.mode         = FineWallMode::Slope;
+    FineLayerRules rules;
+    rules.mode         = FineLayerMode::Slope;
     rules.layer_height = 0.2;
     rules.min_step     = 0.1;
-    const FineWallSuggestion suggestion = suggest_fine_walls(its, Transform3d::Identity(), rules);
+    const FineLayerSuggestion suggestion = suggest_fine_layers(its, Transform3d::Identity(), rules);
     size_t selected = 0;
     for (size_t idx = 0; idx < suggestion.selected.size(); ++ idx)
         if (suggestion.selected[idx]) {
@@ -86,7 +86,7 @@ TEST_CASE("Slope mode selects the sides of a pyramid", "[FineWallSuggestion]")
     CHECK(selected == 4);
 }
 
-TEST_CASE("The walls of a closed cavity are left out as hidden", "[FineWallSuggestion]")
+TEST_CASE("The walls of a closed cavity are left out as hidden", "[FineLayerSuggestion]")
 {
     // A 10 mm cube with a closed 4 mm cavity in its middle, whose faces point into the cavity.
     TriangleMesh mesh   = make_cube(10., 10., 10.);
@@ -94,12 +94,12 @@ TEST_CASE("The walls of a closed cavity are left out as hidden", "[FineWallSugge
     cavity.translate(3.f, 3.f, 3.f);
     its_flip_triangles(cavity.its);
     mesh.merge(cavity);
-    FineWallRules rules;
-    rules.mode         = FineWallMode::OutwardWalls;
+    FineLayerRules rules;
+    rules.mode         = FineLayerMode::OutwardWalls;
     rules.visible_only = false;
-    const FineWallSuggestion all = suggest_fine_walls(mesh.its, Transform3d::Identity(), rules);
+    const FineLayerSuggestion all = suggest_fine_layers(mesh.its, Transform3d::Identity(), rules);
     rules.visible_only = true;
-    const FineWallSuggestion visible = suggest_fine_walls(mesh.its, Transform3d::Identity(), rules);
+    const FineLayerSuggestion visible = suggest_fine_layers(mesh.its, Transform3d::Identity(), rules);
     size_t num_all = 0;
     size_t num_visible = 0;
     for (size_t idx = 0; idx < mesh.its.indices.size(); ++ idx) {

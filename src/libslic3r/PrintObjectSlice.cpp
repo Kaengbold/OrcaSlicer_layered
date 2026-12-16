@@ -20,6 +20,7 @@
 #include "ExPolygon.hpp"
 #include "Exception.hpp"
 #include "Flow.hpp"
+#include "format.hpp"
 #include "I18N.hpp"
 #include "Layer.hpp"
 #include "Model.hpp"
@@ -1379,9 +1380,9 @@ void PrintObject::slice_volumes()
                         it->slices = painted_modifier_segmentation(*this, *model_volume, it->slices, throw_on_cancel_callback);
                     } catch (const Slic3r::LogicError &ex) {
                         // Orca: Name the painted modifier, so that the user knows which paint the slicing failed on.
-                        throw Slic3r::SlicingError(_u8L("The painted area of a painted modifier could not be divided into layers.") +
-                                                   "\n" + _u8L("Painted modifier") + ": " + model_volume->name +
-                                                   "\n" + _u8L("Object name") + ": " + this->model_object()->name + "\n" + ex.what());
+                        // TRN: %1% is the name of the painted modifier, %2% the name of its object, %3% the error.
+                        throw Slic3r::SlicingError(format(_u8L("The painted area of the painted modifier \"%1%\" of the object \"%2%\" could not be divided into layers.\n%3%"),
+                                                          model_volume->name, this->model_object()->name, ex.what()));
                     }
                 }
     }
