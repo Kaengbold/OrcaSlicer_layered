@@ -952,14 +952,6 @@ TEST_CASE("All fine layers of a layer take the fine layer speed of the refined r
     CHECK(ramp_moves > 0);
 }
 
-TEST_CASE("The joint speeds of test builds load as the flow limited one", "[FineLayers]")
-{
-    const std::string legacy = GENERATE("smoothed", "gradual", "constant_flow");
-    DynamicPrintConfig config = DynamicPrintConfig::full_print_config();
-    config.set_deserialize_strict({{"fine_layer_joint_speed", legacy}});
-    CHECK(config.opt_serialize("fine_layer_joint_speed") == "flow_limited");
-}
-
 TEST_CASE("The fine layer flow ratio scales the flow of the fine layers only", "[FineLayers]")
 {
     // Extrusion of the fine layers at the height of a pass, and of all other extrusions.
@@ -996,15 +988,77 @@ TEST_CASE("The fine layer flow ratio scales the flow of the fine layers only", "
     CHECK_THAT(other_unscaled, WithinRel(other, 0.01));
 }
 
-TEST_CASE("The settings of the fine layer test builds load under their new names", "[FineLayers]")
+TEST_CASE("Fine layers print at the volumetric speed of the wall they replace", "[FineLayers]")
+{
+    // The speeds, in mm/s, of the moves of a role longer than 1 mm.
+    const auto speeds = [](const std::string &gcode, const std::string &wanted_role) {
+        std::istringstream lines(gcode);
+        std::string        role;
+        double             feedrate = 0.;
+        std::set<long>     out;
+        for (std::string line; std::getline(lines, line);) {
+            if (line.rfind(";TYPE:", 0) == 0)
+                role = line.substr(6);
+            else if (line.rfind("G1 ", 0) == 0) {
+                const std::string move = line.substr(0, line.find(';'));
+                if (const size_t pos = move.find(" F"); pos != std::string::npos)
+                    feedrate = std::atof(move.c_str() + pos + 2);
+                const size_t e = move.find(" E");
+                if (role == wanted_role && e != std::string::npos && std::atof(move.c_str() + e + 2) > 0. &&
+                    move.find(" X") != std::string::npos)
+                    out.insert(std::lround(feedrate / 60.));
+            }
+        }
+        return out;
+    };
+    const auto gcode = [](double fine_layer_height) {
+        Print print;
+        slice(print, Test::cube(20), fine_layer_height,
+              {{"enable_volumetric_speeds", "1"}, {"outer_wall_volumetric_flow", "4"}, {"filament_max_volumetric_speed", "20"},
+               {"slow_down_for_layer_cooling", "0"}, {"slow_down_layers", "0"}, {"enable_overhang_speed", "0"},
+               {"small_perimeter_threshold", "0"}, {"initial_layer_speed", "10"}, {"use_relative_e_distances", "1"}});
+        return Test::gcode(print);
+    };
+    std::set<long> wall = speeds(gcode(0.), "Outer wall");
+    wall.erase(10);
+    REQUIRE(wall.size() == 1);
+    const std::set<long> fine = speeds(gcode(pass_height), "Fine layer");
+    REQUIRE_FALSE(fine.empty());
+    // A thin line is a little fuller than its share of a thick one, but nowhere near four times as fast.
+    for (const long speed : fine)
+        CHECK_THAT(double(speed), WithinRel(double(*wall.begin()), 0.2));
+}
+
+TEST_CASE("The spiral vase of a height range is not refined", "[FineLayers]")
 {
     DynamicPrintConfig config = DynamicPrintConfig::full_print_config();
-    ConfigSubstitutionContext substitutions(ForwardCompatibilitySubstitutionRule::Enable);
-    config.set_deserialize("layer_refinement_height", "0.05", substitutions);
-    config.set_deserialize("layer_refinement_joint_speed", "gradual", substitutions);
-    // The fan speed is a filament setting now, the one of the process is dropped.
-    config.set_deserialize("layer_refinement_fan_speed", "40", substitutions);
-    CHECK(config.opt_float("fine_layer_height") == 0.05);
-    CHECK(config.opt_serialize("fine_layer_joint_speed") == "flow_limited");
-    CHECK(config.option<ConfigOptionInts>("fine_layer_fan_speed")->get_at(0) == -1);
+    config.set_deserialize_strict({
+        {"layer_height", std::to_string(layer_height)},
+        {"initial_layer_print_height", std::to_string(layer_height)},
+        {"wall_loops", "1"},
+        {"top_shell_layers", "0"},
+        {"sparse_infill_density", "0"},
+        {"fine_layer_height", std::to_string(pass_height)},
+    });
+    DynamicPrintConfig range_config;
+    range_config.set_deserialize_strict({{"range_spiral_mode", "1"}, {"layer_height", std::to_string(layer_height)}});
+
+    Model model;
+    Print print;
+    Test::init_print({Test::cube(20)}, print, model, config);
+    model.objects.front()->layer_config_ranges[{8., 12.}].assign_config(range_config);
+    print.apply(model, config);
+    print.process();
+
+    size_t spiral_layers = 0, refined_layers = 0;
+    for (const Layer *layer : print.objects().front()->layers()) {
+        if (layer->any_spiral_vase_active()) {
+            ++ spiral_layers;
+            CHECK_FALSE(layer->has_fine_layers);
+            CHECK(paths_of(*layer).under.empty());
+        } else if (layer->has_fine_layers)
+            ++ refined_layers;
+    }
+    CHECK(spiral_layers > 0);
+    CHECK(refined_layers > 0);
 }

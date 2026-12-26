@@ -20,8 +20,8 @@ on:
   workflow_dispatch:
 
 concurrency:
-  # A newer push replaces a build that is still running.
-  group: build-macos-test-${{ github.ref }}
+  # Each push is built, so that a stack of commits is tested one by one.
+  group: build-macos-test-${{ github.sha }}
   cancel-in-progress: true
 
 jobs:

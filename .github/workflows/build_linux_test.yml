@@ -1,0 +1,74 @@
+# Fork-only test build: Linux x86_64 with its tests, and clang-tidy on the lines
+# that differ from upstream. Remove this file before opening a pull request
+# against OrcaSlicer/OrcaSlicer.
+name: Build Linux (test)
+
+on:
+  push:
+    branches:
+      - layer-refinement
+    paths:
+      - 'src/**'
+      - 'tests/**'
+      - '**/CMakeLists.txt'
+      - '.github/workflows/build_linux_test.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: build-linux-test-${{ github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  build_linux:
+    name: Build Linux x86_64
+    permissions:
+      actions: write
+      contents: write
+      id-token: write
+    uses: ./.github/workflows/build_check_cache.yml
+    with:
+      os: ubuntu-24.04
+      arch: ''
+    secrets: inherit
+
+  unit_tests_linux_x86_64:
+    name: Linux x86_64 tests
+    needs: build_linux
+    if: ${{ !cancelled() && needs.build_linux.result == 'success' }}
+    uses: ./.github/workflows/unit_tests.yml
+    with:
+      os: ubuntu-24.04
+      artifact: ${{ github.sha }}-tests-linux-x86_64
+
+  clang_tidy:
+    name: clang-tidy
+    needs: build_linux
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    env:
+      BASE: 07a536bc23763bc1cf8b17f714aa0ae3cb6399dc
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          lfs: 'false'
+      - run: git fetch --depth=1 origin "$BASE"
+      - uses: actions/cache/restore@v6
+        with:
+          path: ${{ github.workspace }}/deps/build/OrcaSlicer_dep
+          key: linux-clang-cache-orcaslicer_deps-build-${{ hashFiles('deps/**') }}
+          fail-on-cache-miss: true
+      - uses: ./.github/actions/apt-install-deps
+      - run: |
+          python3 -m venv "$RUNNER_TEMP/clang-tidy"
+          "$RUNNER_TEMP/clang-tidy/bin/pip" install --quiet -r scripts/clang_tidy_requirements.txt
+      - run: >
+          cmake -S . -B build-tidy -G Ninja
+          -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
+          -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+          -DSLIC3R_PCH=OFF -DORCA_TOOLS=ON -DBUILD_TESTS=ON
+          -DDEP_BUILD_DIR=${{ github.workspace }}/deps/build
+      - run: cmake --build build-tidy --target git_commit_hash_header
+      - run: >
+          python3 scripts/clang_tidy_diff.py -p build-tidy --base "$BASE"
+          --clang-tidy "$RUNNER_TEMP/clang-tidy/bin/clang-tidy" -j "$(nproc)"
