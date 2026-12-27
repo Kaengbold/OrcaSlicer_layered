@@ -97,8 +97,8 @@ TEST_CASE("ToolbarLayout allows every item hidden", "[ToolbarLayout]")
 
 TEST_CASE("ToolbarLayout gizmo ids cover the bar without svg and simplify", "[ToolbarLayout]")
 {
-    CHECK(gizmo_ids_in_etype_order().size() == 18);
-    CHECK(stock_gizmo_bar_ids().size() == 16);
+    CHECK(gizmo_ids_in_etype_order().size() == 19);
+    CHECK(stock_gizmo_bar_ids().size() == 17);
     CHECK(std::count(stock_gizmo_bar_ids().begin(), stock_gizmo_bar_ids().end(), "svg") == 0);
     CHECK(parse_toolbar_layout(R"({"gizmos":["simplify","move"]})").gizmos.order.front() == "move");
 }
@@ -119,6 +119,7 @@ TEST_CASE("ToolbarLayout gizmo ids follow the gizmo enum", "[ToolbarLayout]")
         {G::FuzzySkin, "fuzzy_skin"},
         {G::MmSegmentation, "mmu_segmentation"},
         {G::PaintedModifier, "painted_modifier"},
+        {G::FineLayers, "fine_layers"},
         {G::TextureDisplacement, "texture_displacement"},
         {G::Emboss, "emboss"},
         {G::Svg, "svg"},

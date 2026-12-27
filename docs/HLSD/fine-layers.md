@@ -29,9 +29,11 @@ With a variable layer height, `N` is chosen per layer.
 The settings page and the object settings round the fine layer height the user
 enters to the height the passes really get, `H / N` to three decimals
 (`fine_layer_rounded_height()`), and say so in a message, as for a value out of
-range. A height too large for two passes is lowered to `H / 2`. The rounding uses
-the layer height of the print or the object; slicing rounds again for every layer,
-so the stored value stays valid when the layer height changes.
+range. A height too large for two passes is lowered to `H / 2`. The fine layers
+tool rounds its slider the same way when it is released, and shows the number
+and height of the passes per layer under it. The rounding uses the layer height
+of the print or the object; slicing rounds again for every layer, so the stored
+value stays valid when the layer height changes.
 
 `fine_layer_flow_ratio` scales the flow of the passes, on top of the filament,
 object and wall flow ratios, for printers that under- or over-extrude thin
@@ -241,6 +243,38 @@ filament although none of its islands has extrusions for it.
 A painted modifier that sets a fine layer height refines walls only: unlike
 other painted modifiers, its paint on faces looking up or down is not carried
 through the top and bottom shells.
+
+## Suggestions
+
+The fine layers tool (`GLGizmoFineLayers`) in the 3D view toolbar chooses where
+fine layers go. It is the painted modifier tool (see
+[painted-modifiers.md](painted-modifiers.md)) for painted modifiers that set
+`fine_layer_height`: the first stroke creates one on the part it paints. Its
+fine layer height and flow ratio sliders show and set the values of the modifier
+being painted, and are given to the modifiers it creates.
+
+`suggest_fine_layers()` (`FineLayerSuggestion.cpp`) scores every facet of a part by
+the horizontal step a layer leaves on it, `H · |n_z| / sqrt(1 − n_z²)`, as in
+adaptive layer height; only faces within half a degree of flat, which are printed
+as top and bottom surfaces, score 0. Nearly flat faces leave the widest steps and
+score highest. It selects facets by mode:
+
+| Mode | Selected |
+| --- | --- |
+| Paint only | Nothing; the heat map shows the score of every face. |
+| All outward-facing walls | Every wall facet. |
+| Walls with visible layer steps | Wall facets stepping at least the minimum step, and, optionally, overhangs past an angle. |
+
+With "only faces seen from outside", a facet is kept only when at least one of
+four rays from it (along its normal, tilted up, and tilted to either side)
+leaves the part, which drops cavities and the insides of holes.
+
+The heat map colours the selected facets from blue (small gain) to red (large
+gain) and leaves the others grey. "Apply suggestion" replaces the paint of the
+fine layer modifier of each part with the selection, creating the modifier where
+there is none; the result is ordinary paint, edited with the brush and saved in
+the project like any painted modifier. In the G-code preview, the layer height
+view shows where the passes went.
 
 ## Known limitations
 

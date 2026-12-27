@@ -82,6 +82,7 @@ wxString toolbar_item_name(const std::string& id)
         {"fuzzy_skin", {L("Paint-on fuzzy skin")}},
         {"mmu_segmentation", {L("Color Painting")}},
         {"painted_modifier", {L("Painted modifier")}},
+        {"fine_layers", {L("Fine layers")}},
         {"texture_displacement", {L("Texture displacement")}},
         {"emboss", {L("Emboss")}},
         {"measure", {L("Measure")}},
