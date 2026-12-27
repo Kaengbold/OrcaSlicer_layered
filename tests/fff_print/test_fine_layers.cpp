@@ -1,3 +1,4 @@
+#include <catch2/catch_message.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers.hpp>
@@ -12,6 +13,7 @@
 #include "libslic3r/ExtrusionEntityCollection.hpp"
 #include "libslic3r/Layer.hpp"
 #include "libslic3r/Model.hpp"
+#include "libslic3r/Point.hpp"
 #include "libslic3r/Print.hpp"
 #include "libslic3r/PrintConfig.hpp"
 #include "libslic3r/TriangleMesh.hpp"
@@ -990,21 +992,24 @@ TEST_CASE("The fine layer flow ratio scales the flow of the fine layers only", "
 
 TEST_CASE("Fine layers print at the volumetric speed of the wall they replace", "[FineLayers]")
 {
-    // The speeds, in mm/s, of the moves of a role longer than 1 mm.
+    // The speeds, in mm/s, of the extruding moves of a role above the first layer, which has a speed of its own.
     const auto speeds = [](const std::string &gcode, const std::string &wanted_role) {
         std::istringstream lines(gcode);
         std::string        role;
         double             feedrate = 0.;
+        size_t             layers   = 0;
         std::set<long>     out;
         for (std::string line; std::getline(lines, line);) {
-            if (line.rfind(";TYPE:", 0) == 0)
+            if (line.rfind(";LAYER_CHANGE", 0) == 0)
+                ++ layers;
+            else if (line.rfind(";TYPE:", 0) == 0)
                 role = line.substr(6);
             else if (line.rfind("G1 ", 0) == 0) {
                 const std::string move = line.substr(0, line.find(';'));
                 if (const size_t pos = move.find(" F"); pos != std::string::npos)
                     feedrate = std::atof(move.c_str() + pos + 2);
                 const size_t e = move.find(" E");
-                if (role == wanted_role && e != std::string::npos && std::atof(move.c_str() + e + 2) > 0. &&
+                if (layers > 1 && role == wanted_role && e != std::string::npos && std::atof(move.c_str() + e + 2) > 0. &&
                     move.find(" X") != std::string::npos)
                     out.insert(std::lround(feedrate / 60.));
             }
@@ -1017,11 +1022,10 @@ TEST_CASE("Fine layers print at the volumetric speed of the wall they replace", 
               {{"fine_layer_speed", fine_layer_speed}, {"enable_volumetric_speeds", "1"},
                {"outer_wall_volumetric_flow", "4"}, {"filament_max_volumetric_speed", "20"},
                {"slow_down_for_layer_cooling", "0"}, {"slow_down_layers", "0"}, {"enable_overhang_speed", "0"},
-               {"small_perimeter_threshold", "0"}, {"initial_layer_speed", "10"}, {"use_relative_e_distances", "1"}});
+               {"small_perimeter_threshold", "0"}, {"use_relative_e_distances", "1"}});
         return Test::gcode(print);
     };
-    std::set<long> wall = speeds(gcode(0., "0"), "Outer wall");
-    wall.erase(10);
+    const std::set<long> wall = speeds(gcode(0., "0"), "Outer wall");
     REQUIRE(wall.size() == 1);
     const std::set<long> fine = speeds(gcode(pass_height, "0"), "Fine layer");
     REQUIRE_FALSE(fine.empty());
@@ -1030,9 +1034,7 @@ TEST_CASE("Fine layers print at the volumetric speed of the wall they replace", 
         CHECK_THAT(double(speed), WithinRel(double(*wall.begin()), 0.2));
 
     // A fine layer speed is used as it is set.
-    std::set<long> set_speed = speeds(gcode(pass_height, "25"), "Fine layer");
-    set_speed.erase(10);
-    CHECK(set_speed == std::set<long>{25});
+    CHECK(speeds(gcode(pass_height, "25"), "Fine layer") == std::set<long>{25});
 }
 
 TEST_CASE("The spiral vase of a height range is not refined", "[FineLayers]")

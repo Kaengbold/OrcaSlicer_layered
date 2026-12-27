@@ -26,6 +26,7 @@
 #include <utility>
 #include <cassert>
 #include <cmath>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <memory>

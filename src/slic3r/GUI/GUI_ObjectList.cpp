@@ -107,7 +107,6 @@
 #include <wx/renderer.h>
 #endif /* __WXMSW__ */
 #include "Gizmos/GLGizmoScale.hpp"
-#include "Gizmos/GLGizmoFineLayers.hpp"
 #include "Gizmos/GLGizmoPaintedModifier.hpp"
 #include "Gizmos/GLGizmosManager.hpp"
 
@@ -5971,13 +5970,11 @@ ModelVolume *ObjectList::add_painted_modifier(int obj_idx, const ModelVolume &ho
 bool ObjectList::open_painted_modifier_tool(const ModelVolume &painted_modifier)
 {
     GLGizmosManager &gizmos_mgr = wxGetApp().plater()->get_view3D_canvas3D()->get_gizmos_manager();
-    // Orca: A painted modifier that sets a fine layer height is edited in the fine layers tool.
-    const GLGizmosManager::EType type = GLGizmoFineLayers::is_fine_layer_modifier(painted_modifier) ?
-        GLGizmosManager::EType::FineLayers : GLGizmosManager::EType::PaintedModifier;
-    if (auto *gizmo = dynamic_cast<GLGizmoPaintedModifier *>(gizmos_mgr.get_gizmo(type)))
+    if (auto *gizmo = dynamic_cast<GLGizmoPaintedModifier *>(gizmos_mgr.get_gizmo(GLGizmosManager::EType::PaintedModifier)))
         gizmo->set_target(&painted_modifier);
     // It opens only on a single full instance in the scene.
-    return gizmos_mgr.get_current_type() == type || gizmos_mgr.open_gizmo(type);
+    return gizmos_mgr.get_current_type() == GLGizmosManager::EType::PaintedModifier ||
+           gizmos_mgr.open_gizmo(GLGizmosManager::EType::PaintedModifier);
 }
 
 void ObjectList::add_painted_modifier()

@@ -1,7 +1,9 @@
 #ifndef slic3r_GCode_hpp_
 #define slic3r_GCode_hpp_
 
+#include "AABBTreeLines.hpp"
 #include "ExtrusionEntity.hpp"
+#include "Line.hpp"
 #include "MultiNozzleUtils.hpp"
 #include "Polygon.hpp"
 #include "Config.hpp"
