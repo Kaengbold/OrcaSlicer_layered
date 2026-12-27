@@ -1,0 +1,58 @@
+# Fork-only: slices every shipped printer preset with the build of upstream and
+# with the one of this branch, and compares the G-code.
+name: Compare G-code (test)
+
+on:
+  push:
+    branches:
+      - layer-refinement
+    paths:
+      - '.github/workflows/compare_gcode_test.yml'
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  slice:
+    name: Slice (${{ matrix.side }})
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        include:
+          - { side: base, repo: OrcaSlicer/OrcaSlicer, run: '52012334781' }
+          - { side: head, repo: Kaengbold/OrcaSlicer_layered, run: '52022445782' }
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          lfs: 'false'
+      - uses: ./.github/actions/apt-install-deps
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download ${{ matrix.run }} -R ${{ matrix.repo }} -n OrcaSlicer_profile_validator_Linux_ubuntu_2404_V2.6.0-dev -D validator-bin
+          find validator-bin -type f
+      - env:
+          ORCA_SOURCE_DATE_EPOCH: 1000000000
+        run: |
+          bin=$(find validator-bin -type f | head -1); chmod +x "$bin"
+          "./$bin" -p "$PWD/resources/profiles" -s --grouping -l 2 -o "$RUNNER_TEMP/sliced"
+          python3 scripts/gcode_fingerprint.py fingerprint "$RUNNER_TEMP/sliced" -o ${{ matrix.side }}.tsv
+          wc -l ${{ matrix.side }}.tsv
+      - uses: actions/upload-artifact@v7
+        with:
+          name: fingerprints-${{ matrix.side }}
+          path: ${{ matrix.side }}.tsv
+
+  compare:
+    needs: slice
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          lfs: 'false'
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: fingerprints-*
+          merge-multiple: true
+      - run: python3 scripts/gcode_fingerprint.py compare base.tsv head.tsv
