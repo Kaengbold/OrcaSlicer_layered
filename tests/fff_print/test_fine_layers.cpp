@@ -1011,22 +1011,28 @@ TEST_CASE("Fine layers print at the volumetric speed of the wall they replace", 
         }
         return out;
     };
-    const auto gcode = [](double fine_layer_height) {
+    const auto gcode = [](double fine_layer_height, const char *fine_layer_speed) {
         Print print;
         slice(print, Test::cube(20), fine_layer_height,
-              {{"enable_volumetric_speeds", "1"}, {"outer_wall_volumetric_flow", "4"}, {"filament_max_volumetric_speed", "20"},
+              {{"fine_layer_speed", fine_layer_speed}, {"enable_volumetric_speeds", "1"},
+               {"outer_wall_volumetric_flow", "4"}, {"filament_max_volumetric_speed", "20"},
                {"slow_down_for_layer_cooling", "0"}, {"slow_down_layers", "0"}, {"enable_overhang_speed", "0"},
                {"small_perimeter_threshold", "0"}, {"initial_layer_speed", "10"}, {"use_relative_e_distances", "1"}});
         return Test::gcode(print);
     };
-    std::set<long> wall = speeds(gcode(0.), "Outer wall");
+    std::set<long> wall = speeds(gcode(0., "0"), "Outer wall");
     wall.erase(10);
     REQUIRE(wall.size() == 1);
-    const std::set<long> fine = speeds(gcode(pass_height), "Fine layer");
+    const std::set<long> fine = speeds(gcode(pass_height, "0"), "Fine layer");
     REQUIRE_FALSE(fine.empty());
     // A thin line is a little fuller than its share of a thick one, but nowhere near four times as fast.
     for (const long speed : fine)
         CHECK_THAT(double(speed), WithinRel(double(*wall.begin()), 0.2));
+
+    // A fine layer speed is used as it is set.
+    std::set<long> set_speed = speeds(gcode(pass_height, "25"), "Fine layer");
+    set_speed.erase(10);
+    CHECK(set_speed == std::set<long>{25});
 }
 
 TEST_CASE("The spiral vase of a height range is not refined", "[FineLayers]")

@@ -9452,8 +9452,8 @@ std::string GCode::extrude_path(const ExtrusionPath& path, const std::string& de
         } else
             m_wipe.path.reverse();
         // Orca: A pass ending in the tip of a scarf wedge wipes 0.35 mm inwards, square to its end and at the height of
-        // the tip: the wedge rises behind the tip, so a wipe back along the pass would run into
-        // it. Where the inside is not clear, the tip retracts without a wipe.
+        // the tip: the wedge rises behind the tip, so a wipe back along the pass would run
+        // into it. Where the inside is not clear, the tip retracts without a wipe.
         if (m_fine_layer_tip && m_layer != nullptr) {
             const Points3 &points = path.polyline.points;
             const Point    end    = path.last_point();

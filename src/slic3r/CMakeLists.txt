@@ -303,8 +303,6 @@ set(SLIC3R_GUI_SOURCES
     GUI/Gizmos/GLGizmoMmuSegmentation.hpp
     GUI/Gizmos/GLGizmoMove.cpp
     GUI/Gizmos/GLGizmoMove.hpp
-    GUI/Gizmos/GLGizmoFineLayers.cpp
-    GUI/Gizmos/GLGizmoFineLayers.hpp
     GUI/Gizmos/GLGizmoPaintedModifier.cpp
     GUI/Gizmos/GLGizmoPaintedModifier.hpp
     GUI/Gizmos/GLGizmoPainterBase.cpp
