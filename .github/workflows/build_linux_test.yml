@@ -44,7 +44,7 @@ jobs:
     name: clang-tidy
     runs-on: ubuntu-24.04
     env:
-      BASE: 07a536bc23763bc1cf8b17f714aa0ae3cb6399dc
+      BASE: 9ecc3aa7b9166ed26099348f2a836ca80cf92289
     steps:
       - uses: actions/checkout@v7
         with:
