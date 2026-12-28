@@ -70,7 +70,7 @@ const std::vector<std::string>& gizmo_ids_in_etype_order()
 {
     static const std::vector<std::string> ids{"move", "rotate", "scale", "flatten", "cut", "mesh_boolean",
                                               "fdm_supports", "seam", "fuzzy_skin", "mmu_segmentation",
-                                              "painted_modifier", "texture_displacement", "emboss", "svg",
+                                              "painted_modifier", "fine_layers", "texture_displacement", "emboss", "svg",
                                               "measure", "assembly", "simplify", "brim_ears"};
     return ids;
 }

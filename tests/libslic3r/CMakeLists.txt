@@ -65,6 +65,7 @@ add_executable(${_TEST_NAME}_tests
     test_lane_feeds.cpp
     test_lane_layout.cpp
     test_fill_plane_path.cpp
+    test_fine_layer_suggestion.cpp
     test_adaptive_infill_field.cpp
     test_geometry.cpp
     test_measure.cpp
