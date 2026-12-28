@@ -1,0 +1,31 @@
+# Fork-only: runs the unit tests of a finished macOS arm64 build.
+name: macOS arm64 tests (test)
+
+on:
+  push:
+    branches:
+      - layer-refinement
+    paths:
+      - '.github/workflows/macos_arm64_tests.yml'
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  unit_tests:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: d3f7c0fceb32be14312b072cec55ab7a610fff3a-tests-macos-arm64
+          run-id: 52283847468
+          github-token: ${{ github.token }}
+      - uses: lukka/get-cmake@latest
+        with:
+          cmakeVersion: "~4.3.0"
+      - timeout-minutes: 30
+        run: |
+          tar -xf build_tests.tar
+          scripts/run_unit_tests.sh build/arm64/tests Release
